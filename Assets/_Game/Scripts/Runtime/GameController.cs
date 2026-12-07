@@ -13,7 +13,7 @@ namespace GridPuzzle
     {
         public enum RunState { Playing, Cleared }
 
-        const string SaveKey = "gridpuzzle.stage";
+        public const string SaveKey = "gridpuzzle.stage";
 
         [SerializeField] StageLibrary library;
 
@@ -24,6 +24,7 @@ namespace GridPuzzle
         public PlayState Play { get; private set; }
 
         public event System.Action<RunState> StateChanged;
+        public event System.Action StageLoaded;
 
         BoardView board;
         HudView hud;
@@ -71,10 +72,16 @@ namespace GridPuzzle
 
             controls = gameObject.AddComponent<ControlsView>();
             controls.Init(safe, d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // Testing only: stage select. Compiled out of release builds.
+            gameObject.AddComponent<DebugStagePicker>().Init(safe, this);
+#endif
         }
 
         public void LoadStage(int index)
         {
+            CancelInvoke(nameof(ShowClear));
             if (library != null && library.Stages.Count > 0)
             {
                 index = ((index % library.Stages.Count) + library.Stages.Count) % library.Stages.Count;
@@ -93,6 +100,7 @@ namespace GridPuzzle
             hud.ShowClear(false);
             UpdateRewards();
             SetState(RunState.Playing);
+            StageLoaded?.Invoke();
         }
 
         public MoveKind Move(Dir d)

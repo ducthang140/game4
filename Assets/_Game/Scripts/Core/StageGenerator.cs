@@ -22,6 +22,7 @@ namespace GridPuzzle
         {
             public string Name;
             public long Blocked;      // cells treated as X in the variant
+            public CellType Group;    // plus every cell of this type (Empty = none), so decoys count too
             public bool Inert;        // rotators made inert in the variant
             public bool Mandatory;
             public bool Forced;
@@ -34,7 +35,7 @@ namespace GridPuzzle
         Cell[] cells;
         List<WStep> walk;
         long walkMask;
-        int walls, decoys;
+        int walls, decoys, decoyRots;
         List<int> pipeCells, rotatorCells;
         List<int[]> padPairs;
         long walkNodes;
@@ -46,20 +47,35 @@ namespace GridPuzzle
         }
 
         /// <summary>Generates the best of <paramref name="candidates"/> valid layouts for a stage. Never returns null.</summary>
-        public static StageData Generate(int stageIndex, int seed, int candidates = 20)
+        public static StageData Generate(int stageIndex, int seed, int candidates = 12)
         {
             var rng = new Random(seed);
             var recipe = StageRecipe.ForStage(stageIndex, rng);
+            float d = recipe.Difficulty; var set = recipe.Set;
             for (int relax = 0; ; relax++)
             {
                 var gen = new StageGenerator(recipe, rng);
-                var best = gen.Best(candidates, 300);
+                var best = gen.Best(candidates, 150);
                 if (best != null) { best.Seed = seed; return best; }
-                // Relax the recipe gradually if nothing passed.
-                recipe.MaxWalls++;
-                recipe.MinForcedRatio = Math.Max(0f, recipe.MinForcedRatio - 0.15f);
-                if (relax % 2 == 1 && recipe.Rewards > 3) recipe.Rewards--;
-                if (relax > 8) { recipe.Directionals = 2; recipe.Rotators = Math.Min(recipe.Rotators, 1); recipe.TeleportPairs = Math.Min(recipe.TeleportPairs, 1); }
+
+                // Nothing passed: draw new counts for the same difficulty/set every few rounds, and loosen the limits.
+                if (relax % 3 == 2)
+                {
+                    var old = recipe;
+                    recipe = StageRecipe.ForStage(stageIndex, rng, d, set, simple: relax > 8);
+                    recipe.RatioTolerance = old.RatioTolerance;
+                    recipe.MinForcedRatio = old.MinForcedRatio;
+                    recipe.MinDecisions = old.MinDecisions;
+                    recipe.DecisionFraction = old.DecisionFraction;
+                }
+                recipe.RatioTolerance += 0.1f;
+                recipe.MaxForceWalls++;
+                recipe.MinForcedRatio = Math.Max(0f, recipe.MinForcedRatio - 0.1f);
+                if (relax >= 2)
+                {
+                    recipe.DecisionFraction = Math.Max(0f, recipe.DecisionFraction - 0.05f);
+                    if (relax >= 6) recipe.MinDecisions = Math.Max(1, recipe.MinDecisions - 1);
+                }
             }
         }
 
@@ -99,17 +115,15 @@ namespace GridPuzzle
             var solArr = solution.ToArray();
             if (!Replays(cells, solArr)) return null; // should never happen
 
-            // Forcing targets
+            // Forcing targets: every mechanic group present must be needed for a full clear.
             var targets = new List<Target>();
-            long pipeMask = MaskOf(pipeCells), rotMask = MaskOf(rotatorCells);
-            long padMask = 0; foreach (var p in padPairs) padMask |= (1L << p[0]) | (1L << p[1]);
-            targets.Add(new Target { Name = "dir", Blocked = pipeMask, Mandatory = true });
+            if (pipeCells.Count > 0) targets.Add(new Target { Name = "dir", Group = CellType.Directional, Mandatory = true });
             if (rotatorCells.Count > 0)
             {
-                targets.Add(new Target { Name = "rot", Blocked = rotMask, Mandatory = true });
+                targets.Add(new Target { Name = "rot", Group = CellType.Rotator, Mandatory = true });
                 targets.Add(new Target { Name = "rot-effect", Inert = true, Mandatory = true });
             }
-            if (padPairs.Count > 0) targets.Add(new Target { Name = "tp", Blocked = padMask, Mandatory = true });
+            if (padPairs.Count > 0) targets.Add(new Target { Name = "tp", Group = CellType.Teleport, Mandatory = true });
 
             var optional = new List<Target>();
             foreach (var c in pipeCells) optional.Add(new Target { Name = "pipe" + c, Blocked = 1L << c });
@@ -135,21 +149,42 @@ namespace GridPuzzle
             foreach (var t in optional) if (t.Forced) forcedCount++;
             float ratio = optional.Count == 0 ? 1f : (float)forcedCount / optional.Count;
             if (ratio < recipe.MinForcedRatio) return null;
-            if (walls > recipe.MaxWalls) return null;
+            if (walls > recipe.MaxForceWalls) return null;
+
+            Fill(targets, solArr);
 
             var stage = new StageData { Cells = (Cell[])cells.Clone(), Solution = solArr };
+            stage.EmptyCount = stage.CountOf(CellType.Empty);
+            if (stage.EmptyCount < StageRecipe.MinEmpty || stage.EmptyCount > StageRecipe.MaxEmpty) return null;
+            int specials = stage.SpecialCount;
             stage.WallCount = walls;
-            stage.DecoyCount = decoys;
+            stage.DecoyCount = decoys + decoyRots;
             stage.ForcedRatio = ratio;
-            stage.Mechanics = "D" + (rotatorCells.Count > 0 ? "+R" + rotatorCells.Count : "") + (padPairs.Count > 0 ? "+T" + padPairs.Count : "");
+            stage.Set = (int)recipe.Set;
+            stage.Difficulty = recipe.Difficulty;
+            stage.TargetRatio = recipe.TargetRatio;
+            stage.Ratio = specials == 0 ? 0 : (float)walls / specials;
+            if (Math.Abs(stage.Ratio - recipe.TargetRatio) > recipe.RatioTolerance) return null;
+
+            StageValidator.Measure(stage.Cells, solArr, out int tempting, out int decisions);
+            stage.Tempting = tempting;
+            stage.DecisionPoints = decisions;
+            if (decisions < Math.Max(recipe.MinDecisions, (int)Math.Ceiling(recipe.DecisionFraction * solArr.Length))) return null;
+
+            var parts = new List<string>();
+            if (pipeCells.Count + decoys > 0) parts.Add("D" + (pipeCells.Count + decoys));
+            if (rotatorCells.Count + decoyRots > 0) parts.Add("R" + (rotatorCells.Count + decoyRots));
+            if (padPairs.Count > 0) parts.Add("T" + padPairs.Count);
+            stage.Mechanics = string.Join("+", parts);
+
             int count = new Solver(new Board(stage.Cells)).Count(50, 2_000_000);
             stage.SolutionCount = count;
 
-            if (StageValidator.Validate(stage, recipe.MaxWalls) != null) return null;
+            if (StageValidator.Validate(stage) != null) return null;
 
-            int tempting = CountTemptingMoves(stage);
             int sols = count < 0 ? 50 : count;
-            score = -10.0 * walls - 3.0 * decoys + 30.0 * ratio + 1.0 * tempting - 0.3 * sols + (sols <= 3 ? 6 : 0) + rng.NextDouble();
+            score = -20.0 * Math.Abs(stage.Ratio - recipe.TargetRatio) + 1.0 * tempting + 2.0 * decisions
+                    - (0.3 + 1.5 * recipe.Difficulty) * sols + (sols <= 3 ? 6 + 10 * recipe.Difficulty : 0) + 30.0 * ratio + rng.NextDouble();
             return stage;
         }
 
@@ -223,7 +258,7 @@ namespace GridPuzzle
                 }
                 else
                 {
-                    for (int k = 0; k < 3; k++)
+                    for (int k = 0; k < 8; k++)
                     {
                         int b = rng.Next(Nc);
                         if (b == finish || b == n || (visited & (1L << b)) != 0 || Manhattan(n, b) < 3) continue;
@@ -244,7 +279,7 @@ namespace GridPuzzle
         bool PlaceMechanics()
         {
             cells = new Cell[Nc];
-            walls = decoys = 0;
+            walls = decoys = decoyRots = 0;
             pipeCells = new List<int>();
             rotatorCells = new List<int>();
             padPairs = new List<int[]>();
@@ -345,7 +380,7 @@ namespace GridPuzzle
 
         bool IsForced(Target t, out Solver solver, out Solver.Result res)
         {
-            solver = new Solver(VariantBoard(t), t.Blocked | (t.Name == "dir" ? DecoyMask() : 0));
+            solver = new Solver(VariantBoard(t), BlockedOf(t));
             res = solver.Solve(1_500_000);
             return res == Solver.Result.NoSolution;
         }
@@ -364,18 +399,18 @@ namespace GridPuzzle
 
                 int cell = off[rng.Next(off.Count)];
                 bool placed = false;
-                if (decoys < recipe.MaxDecoys && rng.NextDouble() < 0.5)
+                if (recipe.HasDir && decoys < recipe.DecoyPipes && rng.NextDouble() < 0.5)
                 {
                     for (int k = 0; k < 8 && !placed; k++)
                     {
                         cells[cell] = Cell.Pipe(rng.Next(2) == 0 ? PipeShape.Straight : PipeShape.Corner, rng.Next(4));
-                        if (!Replays(cells, solver.SolutionDirs.ToArray(), t.Blocked | (t.Name == "dir" ? DecoyMask() : 0), t.Inert, false))
+                        if (!Replays(cells, solver.SolutionDirs.ToArray(), BlockedOf(t), t.Inert, false))
                             placed = true;
                     }
                     if (placed) decoys++;
                 }
                 if (!placed) { cells[cell] = Cell.Of(CellType.Wall); walls++; }
-                if (walls > recipe.MaxWalls) return false;
+                if (walls > recipe.MaxForceWalls) return false;
             }
             return false;
         }
@@ -408,12 +443,113 @@ namespace GridPuzzle
             }
         }
 
-        long DecoyMask()
+        long BlockedOf(Target t) => t.Blocked | (t.Group != CellType.Empty ? TypeMask(t.Group) : 0);
+
+        long TypeMask(CellType type)
         {
             long m = 0;
-            for (int c = 0; c < Nc; c++)
-                if ((walkMask & (1L << c)) == 0 && cells[c].Type == CellType.Directional) m |= 1L << c;
+            for (int c = 0; c < Nc; c++) if (cells[c].Type == type) m |= 1L << c;
             return m;
+        }
+
+        // ---------------------------------------------------------------- 4b. fill
+
+        /// <summary>
+        /// Brings the board up to the recipe's density. Decoy rotators can open new routes, so each is re-checked;
+        /// pipes and walls on blank off-path cells only remove routes, so they keep every forced group forced.
+        /// Cells are picked greedily to keep as many wrong turns (decision points) alive as possible.
+        /// </summary>
+        void Fill(List<Target> targets, int[] solution)
+        {
+            decoyRots = 0;
+            var forced = targets.FindAll(t => t.Forced);
+
+            // Decoy rotators: traps next to the intended path.
+            if (recipe.DecoyRotators > 0)
+            {
+                var cands = OffPathEmpty();
+                Shuffle(cands);
+                cands.Sort((a, b) => AdjacentToWalk(b).CompareTo(AdjacentToWalk(a)));
+                int tries = 0;
+                foreach (var c in cands)
+                {
+                    if (decoyRots >= recipe.DecoyRotators || ++tries > 6) break;
+                    cells[c] = Cell.Of(CellType.Rotator);
+                    bool ok = true;
+                    foreach (var t in forced)
+                        if (!IsForced(t, out _, out _)) { ok = false; break; }
+                    if (ok) decoyRots++; else cells[c] = default;
+                }
+            }
+
+            // Decoy pipes, oriented to tempt.
+            while (decoys < recipe.DecoyPipes)
+            {
+                var cands = OffPathEmpty();
+                if (cands.Count == 0) break;
+                int bestCell = -1; Cell bestPipe = default; double bestScore = double.MinValue;
+                foreach (var c in cands)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var pipe = Cell.Pipe(rng.Next(2) == 0 ? PipeShape.Straight : PipeShape.Corner, rng.Next(4));
+                        cells[c] = pipe;
+                        double sc = Density(solution) + rng.NextDouble();
+                        cells[c] = default;
+                        if (sc > bestScore) { bestScore = sc; bestCell = c; bestPipe = pipe; }
+                    }
+                cells[bestCell] = bestPipe;
+                decoys++;
+            }
+
+            // Walls until the blank-cell target is met.
+            int need = CountEmpty() - recipe.TargetEmpty;
+            while (need-- > 0)
+            {
+                var cands = OffPathEmpty();
+                if (cands.Count == 0) break;
+                int bestCell = -1; double bestScore = double.MinValue;
+                foreach (var c in cands)
+                {
+                    cells[c] = Cell.Of(CellType.Wall);
+                    double sc = Density(solution) + rng.NextDouble() * 1.5;
+                    cells[c] = default;
+                    if (sc > bestScore) { bestScore = sc; bestCell = c; }
+                }
+                cells[bestCell] = Cell.Of(CellType.Wall);
+                walls++;
+            }
+        }
+
+        double Density(int[] solution)
+        {
+            StageValidator.Measure(cells, solution, out int tempting, out int decisions);
+            return tempting + 2.0 * decisions;
+        }
+
+        List<int> OffPathEmpty()
+        {
+            var list = new List<int>();
+            for (int c = 0; c < Nc; c++)
+                if ((walkMask & (1L << c)) == 0 && cells[c].Type == CellType.Empty) list.Add(c);
+            return list;
+        }
+
+        int CountEmpty()
+        {
+            int n = 0;
+            foreach (var c in cells) if (c.Type == CellType.Empty) n++;
+            return n;
+        }
+
+        int AdjacentToWalk(int c)
+        {
+            int n = 0;
+            for (int d = 0; d < 4; d++)
+            {
+                int nb = Board.Nb[c, d];
+                if (nb >= 0 && (walkMask & (1L << nb)) != 0) n++;
+            }
+            return n;
         }
 
         // ---------------------------------------------------------------- helpers
@@ -433,22 +569,6 @@ namespace GridPuzzle
                     return i == dirs.Length - 1 && (!requireRewards || (visited & b.RewardMask) == b.RewardMask);
             }
             return false;
-        }
-
-        /// <summary>Legal forward moves along the intended solution that are not the intended one.</summary>
-        static int CountTemptingMoves(StageData s)
-        {
-            var b = new Board(s.Cells);
-            var ps = new PlayState(b);
-            int tempting = 0;
-            foreach (var d in s.Solution)
-            {
-                var top = ps.Top;
-                for (int k = 0; k < 4; k++)
-                    if (k != d && Rules.TryForward(b, top.Cell, top.Entry, top.Rot, ps.Visited, k).Ok) tempting++;
-                ps.Move(d);
-            }
-            return tempting;
         }
 
         static long MaskOf(List<int> list)

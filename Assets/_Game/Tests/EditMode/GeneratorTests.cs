@@ -15,10 +15,73 @@ namespace GridPuzzle.Tests
             {
                 var s = stages[i];
                 Assert.IsNotNull(s, $"stage {i}");
-                Assert.IsNull(StageValidator.Validate(s, 9), $"stage {i}:\n{s.ToAscii()}");
-                int rewards = s.CountOf(CellType.Reward);
-                Assert.That(rewards, Is.InRange(3, 6), $"stage {i}");
+                Assert.IsNull(StageValidator.Validate(s), $"stage {i + 1}:\n{s.ToAscii()}");
+                Assert.That(s.CountOf(CellType.Reward), Is.InRange(3, 6), $"stage {i + 1}");
+                Assert.That(s.CountOf(CellType.Empty), Is.InRange(StageRecipe.MinEmpty, StageRecipe.MaxEmpty), $"stage {i + 1}");
+                Assert.AreEqual((int)ExpectedSet(i, (MechanicSet)s.Set), s.Set, $"stage {i + 1} mechanics");
             }
+        }
+
+        static MechanicSet ExpectedSet(int index, MechanicSet actual)
+        {
+            int s = index + 1;
+            if (s <= 5) return MechanicSet.Dir;
+            if (s <= 10) return MechanicSet.Dir | MechanicSet.Rot;
+            if (s <= 15) return MechanicSet.Tel;
+            if (s <= 20) return MechanicSet.Tel | MechanicSet.Dir;
+            // From stage 21: directionals plus at least one other mechanic.
+            Assert.IsTrue((actual & MechanicSet.Dir) != 0 && (actual & (MechanicSet.Rot | MechanicSet.Tel)) != 0, $"stage {s}: {actual}");
+            return actual;
+        }
+
+        [Test]
+        public void DifficultyCurve_RisesThroughBands_ThenPlateausAfter40()
+        {
+            var rng = new System.Random(3);
+            float Avg(int from, int to)
+            {
+                float sum = 0;
+                for (int s = from; s <= to; s++) sum += StageRecipe.DifficultyOf(s - 1, rng);
+                return sum / (to - from + 1);
+            }
+            float b1 = Avg(1, 5), b2 = Avg(6, 10), b3 = Avg(11, 15), b4 = Avg(16, 20);
+            Assert.That(b1 < b2 && b2 < b3 && b3 < b4, $"bands {b1} {b2} {b3} {b4}");
+            float early = Avg(21, 25), late = Avg(36, 40), plateau1 = Avg(41, 60), plateau2 = Avg(61, 100);
+            Assert.Less(early, late);
+            Assert.AreEqual(late, plateau1, 0.05f);
+            Assert.AreEqual(plateau1, plateau2, 0.03f);
+            // Still has ups and downs on the plateau (stage 41 breather vs stage 45 spike).
+            Assert.Greater(StageRecipe.DifficultyOf(44, rng) - StageRecipe.DifficultyOf(40, rng), 0.15f);
+        }
+
+        [Test]
+        public void TeachingBands_RampSteeplyToAMasteryStage()
+        {
+            var rng = new System.Random(5);
+            float prevFinale = 0;
+            for (int band = 0; band < 4; band++)
+            {
+                float prev = -1;
+                for (int pos = 0; pos < 5; pos++)
+                {
+                    float d = StageRecipe.DifficultyOf(band * 5 + pos, rng);
+                    Assert.Greater(d, prev, $"stage {band * 5 + pos + 1}");
+                    prev = d;
+                }
+                float first = StageRecipe.DifficultyOf(band * 5, rng);
+                Assert.GreaterOrEqual(prev - first, 0.5f, $"band {band + 1} ramp");
+                Assert.Greater(prev, prevFinale, $"band {band + 1} finale should top the previous one");
+                prevFinale = prev;
+            }
+        }
+
+        [Test]
+        public void LowerRatio_MeansHarder()
+        {
+            var rng = new System.Random(9);
+            var easy = StageRecipe.ForStage(20, rng, 0.1f, MechanicSet.Dir | MechanicSet.Rot);
+            var hard = StageRecipe.ForStage(20, rng, 0.9f, MechanicSet.Dir | MechanicSet.Rot);
+            Assert.Greater(easy.TargetRatio, hard.TargetRatio);
         }
 
         [Test]

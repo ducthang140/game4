@@ -32,11 +32,43 @@ namespace GridPuzzle.EditorTools
             EditorGUILayout.LabelField($"{lib.Stages.Count} stages (seed {lib.BakeSeed})", EditorStyles.boldLabel);
             preview = EditorGUILayout.IntSlider("Preview stage", preview + 1, 1, lib.Stages.Count) - 1;
             var s = lib.Stages[preview];
-            EditorGUILayout.LabelField($"{s.Mechanics}  rewards {s.CountOf(CellType.Reward)}  walls {s.WallCount}  decoys {s.DecoyCount}  forced {s.ForcedRatio:P0}  solutions {(s.SolutionCount >= 50 ? "50+" : s.SolutionCount.ToString())}");
-            scroll = EditorGUILayout.BeginScrollView(scroll);
+            EditorGUILayout.LabelField($"{(MechanicSet)s.Set}   {s.Mechanics}   difficulty {s.Difficulty:0.00}");
+            EditorGUILayout.LabelField($"X/S ratio {s.Ratio:0.00} (target {s.TargetRatio:0.00})   walls {s.WallCount}  specials {s.SpecialCount}  empty {s.EmptyCount}  rewards {s.CountOf(CellType.Reward)}");
+            EditorGUILayout.LabelField($"decoys {s.DecoyCount}  decisions {s.DecisionPoints}/{s.Solution.Length}  forced {s.ForcedRatio:P0}  solutions {(s.SolutionCount >= 50 || s.SolutionCount < 0 ? "50+" : s.SolutionCount.ToString())}");
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button($"Play stage {preview + 1}", GUILayout.Height(26))) PlayStage(preview);
+                if (GUILayout.Button("Play from stage 1", GUILayout.Height(26))) PlayStage(0);
+            }
             var style = new GUIStyle(EditorStyles.textArea) { font = Font.CreateDynamicFontFromOSFont("Consolas", 14), fontSize = 14 };
             EditorGUILayout.TextArea(s.ToAscii(), style);
+
+            // The difficulty curve, one row per stage.
+            EditorGUILayout.LabelField("Difficulty curve", EditorStyles.boldLabel);
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            for (int i = 0; i < lib.Stages.Count; i++)
+            {
+                var st = lib.Stages[i];
+                var r = EditorGUILayout.GetControlRect(false, 16);
+                if (GUI.Button(new Rect(r.x, r.y, 40, r.height), (i + 1).ToString(), i == preview ? EditorStyles.miniButtonMid : EditorStyles.miniButton)) preview = i;
+                var bar = new Rect(r.x + 44, r.y + 2, (r.width - 300) * st.Difficulty, r.height - 4);
+                EditorGUI.DrawRect(bar, Color.Lerp(new Color(0.2f, 0.7f, 0.5f), new Color(0.9f, 0.35f, 0.2f), st.Difficulty));
+                GUI.Label(new Rect(r.xMax - 250, r.y, 250, r.height), $"{st.Difficulty:0.00}  r {st.Ratio:0.00}  {st.Mechanics}  empty {st.EmptyCount}", EditorStyles.miniLabel);
+            }
             EditorGUILayout.EndScrollView();
+        }
+
+        /// <summary>Testing only: starts Play mode on the given stage (GameController loads the saved stage index).</summary>
+        static void PlayStage(int index)
+        {
+            PlayerPrefs.SetInt(GameController.SaveKey, index);
+            PlayerPrefs.Save();
+            if (EditorApplication.isPlaying)
+            {
+                var gc = Object.FindAnyObjectByType<GameController>();
+                if (gc != null) gc.LoadStage(index);
+            }
+            else EditorApplication.isPlaying = true;
         }
 
         /// <summary>Bakes the library; also callable from the command line / scripts.</summary>
@@ -73,7 +105,7 @@ namespace GridPuzzle.EditorTools
             int invalid = 0;
             foreach (var s in stages)
             {
-                if (StageValidator.Validate(s, 9) != null) invalid++;
+                if (StageValidator.Validate(s) != null) invalid++;
                 lib.Stages.Add(s);
             }
             EditorUtility.SetDirty(lib);

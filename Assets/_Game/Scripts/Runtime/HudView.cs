@@ -47,7 +47,23 @@ namespace GridPuzzle
         public void SetStage(int index, int total)
         {
             stageText.text = $"STAGE {index + 1}";
-            hintText.gameObject.SetActive(index < 3);
+            string hint = HintFor(index);
+            hintText.gameObject.SetActive(hint != null);
+            if (hint != null) hintText.text = hint;
+        }
+
+        /// <summary>A one-line tip on the first stages of each teaching band.</summary>
+        static string HintFor(int index)
+        {
+            switch (index)
+            {
+                case 0: return "Collect all rewards, then reach the goal";
+                case 1: return "Pipes: enter one end, leave by the other";
+                case 5: return "Rotators turn every unused pipe 90°";
+                case 10: return "Teleports link pads of the same colour";
+                case 15: return "Teleports and pipes together";
+                default: return null;
+            }
         }
 
         public void SetRewards(int got, int total) => rewardText.text = $"{got} / {total}";

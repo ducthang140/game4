@@ -2,43 +2,133 @@ using System;
 
 namespace GridPuzzle
 {
-    /// <summary>What a stage should contain. Built by the difficulty ramp from the stage index.</summary>
+    /// <summary>Which special mechanics a stage uses.</summary>
+    [Flags]
+    public enum MechanicSet { None = 0, Dir = 1, Rot = 2, Tel = 4 }
+
+    /// <summary>What a stage should contain. Built by the difficulty curve from the stage index.</summary>
     public sealed class StageRecipe
     {
-        public int Rewards = 3;            // 3..6
-        public int Directionals = 2;       // on the intended path
-        public int Rotators = 0;
-        public int TeleportPairs = 0;
-        public int MinPath = 16, MaxPath = 21; // cells on the intended path (start, finish, pads included)
-        public int MaxWalls = 7;
-        public int MaxDecoys = 2;
-        public float MinForcedRatio = 0.6f;
+        public const int MinEmpty = 9, MaxEmpty = 15;   // 30%..50% of 30 cells
 
-        public bool HasRotators => Rotators > 0;
-        public bool HasTeleports => TeleportPairs > 0;
+        public MechanicSet Set = MechanicSet.Dir | MechanicSet.Rot;
+        public float Difficulty;          // 0 = easiest, 1 = hardest
+        public float TargetRatio = 1f;    // walls / (special + reward cells); lower = harder
+        public int TargetEmpty = 12;      // blank cells wanted on the finished board
+
+        public int Rewards = 3;           // 3..6
+        public int Directionals = 2;      // pipes on the intended path
+        public int Rotators = 0;          // rotators on the intended path
+        public int TeleportPairs = 0;
+        public int DecoyPipes = 0;        // pipes off the intended path
+        public int DecoyRotators = 0;     // rotators off the intended path (traps)
+        public int TargetWalls = 6;
+        public int MinPath = 16, MaxPath = 21; // cells on the intended path (start, finish, pads included)
+
+        // Limits used while generating; the relax loop loosens them if nothing passes.
+        public int MaxForceWalls = 8;
+        public float MinForcedRatio = 0.6f;
+        public float RatioTolerance = 0.3f;
+        public float DecisionFraction = 0.25f;
+        public int MinDecisions = 3;
+
+        public bool HasDir => (Set & MechanicSet.Dir) != 0;
+        public bool HasRotators => (Set & MechanicSet.Rot) != 0;
+        public bool HasTeleports => (Set & MechanicSet.Tel) != 0;
+        public int Specials => Rewards + Directionals + Rotators + 2 * TeleportPairs + DecoyPipes + DecoyRotators;
 
         public override string ToString() =>
-            $"rewards {Rewards}, dir {Directionals}, rot {Rotators}, tp {TeleportPairs}, path {MinPath}-{MaxPath}";
+            $"{Set} D {Difficulty:0.00} r {TargetRatio:0.00} empty {TargetEmpty} walls {TargetWalls} rewards {Rewards} dir {Directionals}+{DecoyPipes} rot {Rotators}+{DecoyRotators} tp {TeleportPairs} path {MinPath}-{MaxPath}";
 
-        /// <summary>Difficulty ramp: stage index 0 = first stage.</summary>
-        public static StageRecipe ForStage(int index, Random rng)
+        /// <summary>
+        /// Difficulty curve (stage number s = index + 1):
+        /// stages 1-20 are four teaching bands of 5 stages. Each band introduces a mechanic on an easy stage and
+        /// ramps steeply to a challenging "mastery" stage; each band starts and ends a little higher than the last.
+        /// From stage 21 the base difficulty eases up
+        /// to a plateau at stage 40 with a 5-stage breather → spike rhythm on top, which continues afterwards.
+        /// </summary>
+        public static float DifficultyOf(int index, Random rng)
         {
-            var r = new StageRecipe();
-            // Mechanic set: Dir+Rot, Dir+Tel, or Dir+Rot+Tel (rotators/teleports never without directionals).
-            int set;
-            if (index < 4) set = index % 2;                     // alternate the two simple sets first
-            else if (index < 10) set = rng.Next(3) == 0 ? 2 : rng.Next(2);
-            else set = rng.Next(5) < 2 ? rng.Next(2) : 2;
-            r.Rotators = set == 1 ? 0 : 1;
-            r.TeleportPairs = set == 0 ? 0 : 1;
-            if (r.Rotators > 0 && index >= 20 && rng.NextDouble() < 0.4) r.Rotators = 2;
-            if (r.TeleportPairs > 0 && index >= 25 && rng.NextDouble() < 0.35) r.TeleportPairs = 2;
+            int s = index + 1;
+            if (s <= 20)
+            {
+                int band = (s - 1) / 5, pos = (s - 1) % 5;            // band 0..3, position 0..4
+                float lo = 0.05f + 0.05f * band, hi = 0.62f + 0.08f * band;
+                return lo + (hi - lo) * (float)Math.Pow(pos / 4.0, 1.2);
+            }
+            double t = Math.Min(1.0, (s - 21) / 19.0);
+            double b = 0.38 + 0.42 * (1 - (1 - t) * (1 - t));
+            double[] wave = { -0.12, -0.04, 0.02, 0.08, 0.15 };
+            double d = b + wave[(s - 21) % 5] + (rng.NextDouble() * 2 - 1) * 0.03;
+            return (float)Math.Max(0, Math.Min(1, d));
+        }
 
-            r.Rewards = Math.Min(6, 3 + index / 12 + (rng.NextDouble() < 0.35 ? 1 : 0));
-            r.Directionals = 2 + (index >= 8 ? 1 : 0) + (index >= 30 && rng.NextDouble() < 0.5 ? 1 : 0);
-            r.MinPath = Math.Min(21, 16 + index / 8);
-            r.MaxPath = Math.Min(26, r.MinPath + 5);
+        public static MechanicSet SetOf(int index, float d, Random rng)
+        {
+            int s = index + 1;
+            if (s <= 5) return MechanicSet.Dir;
+            if (s <= 10) return MechanicSet.Dir | MechanicSet.Rot;
+            if (s <= 15) return MechanicSet.Tel;
+            if (s <= 20) return MechanicSet.Tel | MechanicSet.Dir;
+            if (rng.NextDouble() < 0.2 + 0.6 * d) return MechanicSet.Dir | MechanicSet.Rot | MechanicSet.Tel;
+            return rng.Next(2) == 0 ? MechanicSet.Dir | MechanicSet.Rot : MechanicSet.Dir | MechanicSet.Tel;
+        }
+
+        /// <param name="simple">Skip extra rotators / teleport pairs / decoy rotators (used when generation keeps failing).</param>
+        public static StageRecipe ForStage(int index, Random rng, float? difficulty = null, MechanicSet? set = null, bool simple = false)
+        {
+            int s = index + 1;
+            var r = new StageRecipe();
+            r.Difficulty = difficulty ?? DifficultyOf(index, rng);
+            r.Set = set ?? SetOf(index, r.Difficulty, rng);
+            float d = r.Difficulty;
+
+            // Mechanic minimums.
+            r.Rewards = 3;
+            r.Directionals = r.HasDir ? 2 : 0;
+            r.Rotators = r.HasRotators ? 1 : 0;
+            r.TeleportPairs = r.HasTeleports ? 1 : 0;
+            if (r.HasTeleports)
+            {
+                if (d > 0.35 && rng.NextDouble() < 0.6 || d > 0.55) r.TeleportPairs = 2;
+                if (d > 0.7 && (r.Set == MechanicSet.Tel || rng.NextDouble() < 0.3)) r.TeleportPairs = 3;
+            }
+            if (r.HasRotators && d > 0.6 && rng.NextDouble() < 0.4) r.Rotators = 2;
+            if (simple) { r.TeleportPairs = Math.Min(r.TeleportPairs, 1); r.Rotators = Math.Min(r.Rotators, 1); }
+
+            // Board density: 9..15 blank cells, the rest split by the difficulty ratio.
+            r.TargetEmpty = rng.Next(MinEmpty, MaxEmpty + 1);
+            int budget = Board.N - r.TargetEmpty - 2;            // walls + specials
+            r.TargetRatio = 1f + (0.25f - 1f) * d;              // lerp(1.0, 0.25, D)
+            int specials = (int)Math.Round(budget / (1 + r.TargetRatio));
+
+            // Trim optional extras if the minimums already overshoot.
+            while (r.Specials > specials && r.TeleportPairs > 1) r.TeleportPairs--;
+            while (r.Specials > specials && r.Rotators > 1) r.Rotators--;
+
+            // Share out the remaining special cells.
+            for (int guard = 0; guard < 64 && r.Specials < specials; guard++)
+            {
+                int pick = rng.Next(8);
+                if (pick <= 2 && r.Rewards < 6) r.Rewards++;
+                else if (pick <= 4 && r.HasDir && r.Directionals < 5) r.Directionals++;
+                else if (pick == 5 && r.HasDir && r.DecoyPipes < 3) r.DecoyPipes++;
+                else if (pick == 6 && !simple && r.HasRotators && r.DecoyRotators < 2 && d > 0.25) r.DecoyRotators++;
+                else if (pick == 7 && r.Rewards < 6) r.Rewards++;
+                else if (!CanGrow(r, d)) break;
+            }
+            r.TargetWalls = budget - r.Specials;
+            r.MaxForceWalls = r.TargetWalls + 2;
+
+            // Path: fits every on-path cell plus 3 blank ones, leaves room off-path for walls, decoys and 2+ blank cells.
+            int onPath = 2 + r.Rewards + r.Directionals + r.Rotators + 2 * r.TeleportPairs;
+            int maxLen = Board.N - r.TargetWalls - r.DecoyPipes - r.DecoyRotators - 2;
+            r.MinPath = onPath + 3;
+            r.MaxPath = Math.Max(r.MinPath, Math.Min(maxLen, 25));
             return r;
         }
+
+        static bool CanGrow(StageRecipe r, float d) =>
+            r.Rewards < 6 || (r.HasDir && (r.Directionals < 5 || r.DecoyPipes < 3)) || (r.HasRotators && r.DecoyRotators < 2 && d > 0.25);
     }
 }

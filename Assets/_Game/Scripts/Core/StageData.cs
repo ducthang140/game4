@@ -21,6 +21,16 @@ namespace GridPuzzle
         public int SolutionCount;
         public float ForcedRatio;
         public string Mechanics = "";
+        /// <summary>Mechanics this stage is meant to use (MechanicSet flags); 0 = unknown.</summary>
+        public int Set;
+        public float Difficulty;
+        public float TargetRatio;
+        /// <summary>Walls ÷ (special + reward cells). Lower = harder.</summary>
+        public float Ratio;
+        public int EmptyCount;
+        /// <summary>Steps of the intended solution with more than one legal forward move.</summary>
+        public int DecisionPoints;
+        public int Tempting;
 
         public StageData Clone()
         {
@@ -36,6 +46,10 @@ namespace GridPuzzle
             foreach (var c in Cells) if (c.Type == t) n++;
             return n;
         }
+
+        /// <summary>Reward, directional, rotator and teleport cells.</summary>
+        public int SpecialCount =>
+            CountOf(CellType.Reward) + CountOf(CellType.Directional) + CountOf(CellType.Rotator) + CountOf(CellType.Teleport);
 
         /// <summary>Compact text form for logs / tests. Pipes show their base orientation.</summary>
         public string ToAscii()
