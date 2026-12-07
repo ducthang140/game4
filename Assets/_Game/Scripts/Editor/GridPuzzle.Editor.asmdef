@@ -1,0 +1,19 @@
+{
+    "name": "GridPuzzle.Editor",
+    "rootNamespace": "GridPuzzle.EditorTools",
+    "references": [
+        "GridPuzzle.Core",
+        "GridPuzzle.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
