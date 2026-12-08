@@ -10,7 +10,7 @@ namespace GridPuzzle.EditorTools
     {
         public const string LibraryPath = "Assets/_Game/Resources/StageLibrary.asset";
 
-        int count = 100;
+        int count = 500;
         int seed = 1;
         int preview;
         Vector2 scroll;
@@ -21,9 +21,13 @@ namespace GridPuzzle.EditorTools
         void OnGUI()
         {
             EditorGUILayout.LabelField("Generate stages into " + LibraryPath, EditorStyles.boldLabel);
-            count = EditorGUILayout.IntSlider("Stage count", count, 1, 500);
+            count = EditorGUILayout.IntSlider("Stage count", count, 1, 1000);
             seed = EditorGUILayout.IntField("Seed", seed);
-            if (GUILayout.Button("Bake", GUILayout.Height(30))) Bake(count, seed);
+            if (GUILayout.Button("Bake + curate", GUILayout.Height(30))) Bake(count, seed);
+            EditorGUILayout.HelpBox(
+                $"Curation regenerates any stage with more than {StageCurator.MaxSolutions} solutions, fewer than " +
+                $"{StageCurator.MinDecisionFraction:P0} decision steps (min {StageCurator.MinDecisions}), or a layout that nearly matches an " +
+                "earlier stage after mirroring or rotating 180°.", MessageType.None);
 
             var lib = AssetDatabase.LoadAssetAtPath<StageLibrary>(LibraryPath);
             if (lib == null || lib.Stages.Count == 0) { EditorGUILayout.HelpBox("No stages baked yet.", MessageType.Info); return; }
@@ -71,27 +75,32 @@ namespace GridPuzzle.EditorTools
             else EditorApplication.isPlaying = true;
         }
 
-        /// <summary>Bakes the library; also callable from the command line / scripts.</summary>
+        /// <summary>Generates, curates and saves the library; also callable from scripts. Returns null if cancelled.</summary>
         public static StageLibrary Bake(int count, int seed)
         {
-            var stages = new StageData[count];
             int done = 0;
+            bool cancel = false;
+            var report = new StageCurator.Report();
             var sw = Stopwatch.StartNew();
-            var task = Task.Run(() => Parallel.For(0, count, i =>
-            {
-                stages[i] = StageGenerator.Generate(i, seed * 100_000 + i);
-                System.Threading.Interlocked.Increment(ref done);
-            }));
+            var task = Task.Run(() => StageCurator.Build(count, seed, report,
+                n => System.Threading.Volatile.Write(ref done, n), () => System.Threading.Volatile.Read(ref cancel)));
             try
             {
                 while (!task.IsCompleted)
                 {
-                    if (EditorUtility.DisplayCancelableProgressBar("Stage Baker", $"Generating {done}/{count}", (float)done / count)) break;
+                    int d = System.Threading.Volatile.Read(ref done);
+                    if (EditorUtility.DisplayCancelableProgressBar("Stage Baker", $"Generating and curating: {d} generated for {count} stages", Mathf.Clamp01((float)d / count)))
+                        System.Threading.Volatile.Write(ref cancel, true);
                     task.Wait(50);
                 }
-                task.Wait();
             }
             finally { EditorUtility.ClearProgressBar(); }
+            var stages = task.Result;
+            if (cancel || System.Array.Exists(stages, x => x == null))
+            {
+                UnityEngine.Debug.LogWarning("Stage Baker: cancelled, library not changed.");
+                return null;
+            }
 
             var lib = AssetDatabase.LoadAssetAtPath<StageLibrary>(LibraryPath);
             if (lib == null)
@@ -110,7 +119,7 @@ namespace GridPuzzle.EditorTools
             }
             EditorUtility.SetDirty(lib);
             AssetDatabase.SaveAssets();
-            UnityEngine.Debug.Log($"Stage Baker: {count} stages in {sw.Elapsed.TotalSeconds:0.0}s, {invalid} invalid.");
+            UnityEngine.Debug.Log($"Stage Baker: {count} stages in {sw.Elapsed.TotalSeconds:0.0}s, {invalid} invalid; curation {report}.");
             return lib;
         }
     }

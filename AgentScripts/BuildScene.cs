@@ -8,7 +8,7 @@ public static class BuildScene
 {
     public static string All()
     {
-        var lib = StageBakerWindow.Bake(100, 1);
+        var lib = StageBakerWindow.Bake(500, 1);
 
         const string oldPath = "Assets/Scenes/SampleScene.unity", path = "Assets/Scenes/Game.unity";
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(path) == null && AssetDatabase.LoadAssetAtPath<SceneAsset>(oldPath) != null)
