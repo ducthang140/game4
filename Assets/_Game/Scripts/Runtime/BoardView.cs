@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GridPuzzle
@@ -13,7 +14,7 @@ namespace GridPuzzle
         class CellView
         {
             public RectTransform Rt;
-            public Image Bg, Edge, Icon;
+            public Image Bg, Edge, Icon, Dim;
             public Text Label;
             public float Angle, TargetAngle;
             public float Punch;
@@ -27,10 +28,13 @@ namespace GridPuzzle
         readonly List<Image> arrows = new List<Image>();
         Vector2 tokenTarget;
         float tokenPop, shake, flash;
-        StageData stage;
+        Cell[] layout;
         PlayState play;
+        Image gridCatcher, padPreview;
 
         public RectTransform Root => root;
+        /// <summary>Called with the cell index when a cell is tapped while a gadget selection is shown.</summary>
+        public event System.Action<int> CellTapped;
 
         public static Vector2 PosOf(int i)
         {
@@ -43,17 +47,24 @@ namespace GridPuzzle
         public void Init(RectTransform parent, Vector2 anchoredPos)
         {
             frame = UIKit.Image("Board", parent, SpriteFactory.Panel, Palette.Frame, FrameSize, anchoredPos);
+            frame.raycastTarget = false;
             var edge = frame.gameObject.AddComponent<Outline>();
             edge.effectColor = Palette.FrameEdge;
             edge.effectDistance = new Vector2(4, -4);
             root = frame.rectTransform;
         }
 
-        public void Build(StageData s, PlayState p)
+        public void Build(PlayState p)
         {
-            stage = s; play = p;
+            play = p;
+            layout = p.Board.Cells;
+            var s = p.Board;
             for (int i = root.childCount - 1; i >= 0; i--) Destroy(root.GetChild(i).gameObject);
             arrows.Clear();
+
+            // Swallows taps in the gaps between cells while selecting, so they don't cancel the gadget.
+            gridCatcher = UIKit.Image("GridCatcher", root, null, Color.clear, FrameSize - Vector2.one * Pad * 2);
+            gridCatcher.raycastTarget = false;
 
             cells = new CellView[Board.N];
             for (int i = 0; i < Board.N; i++)
@@ -85,6 +96,11 @@ namespace GridPuzzle
                     v.Angle = v.TargetAngle = -90f * p.EffectiveOrientation(i);
                     v.Icon.rectTransform.localEulerAngles = new Vector3(0, 0, v.Angle);
                 }
+                v.Dim = UIKit.Image("Dim", v.Rt, SpriteFactory.RoundedSquare, Palette.Dim, Vector2.one * CellSize);
+                v.Dim.gameObject.SetActive(false);
+                int index = i;
+                v.Edge.gameObject.AddComponent<CellTap>().OnTap = () => CellTapped?.Invoke(index);
+                v.Edge.raycastTarget = false;
                 cells[i] = v;
             }
 
@@ -92,7 +108,48 @@ namespace GridPuzzle
             tokenRing = UIKit.Image("Ring", token, SpriteFactory.Circle, Palette.TokenRing, Vector2.one * 64);
             UIKit.Image("Dot", token, SpriteFactory.Circle, Palette.Token, Vector2.one * 40);
             tokenTarget = token.anchoredPosition;
+            padPreview = null;
             Refresh(MoveKind.Moved, snap: true);
+        }
+
+        /// <summary>
+        /// Shows a gadget selection: cells that can't be picked are darkened, and the grid takes taps.
+        /// pendingPad (with pendingPair) previews the first pad of a teleport pair.
+        /// </summary>
+        public void SetSelection(System.Func<int, bool> selectable, int pendingPad = -1, int pendingPair = 0)
+        {
+            if (cells == null) return;
+            gridCatcher.raycastTarget = true;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                bool ok = selectable(i);
+                cells[i].Dim.gameObject.SetActive(!ok && i != pendingPad);
+                cells[i].Edge.raycastTarget = true;
+            }
+            if (padPreview != null) { Destroy(padPreview.gameObject); padPreview = null; }
+            if (pendingPad >= 0)
+            {
+                padPreview = UIKit.Image("PadPreview", cells[pendingPad].Rt, SpriteFactory.Ring, Palette.Teleport(pendingPair), Vector2.one * CellSize * 0.62f);
+                cells[pendingPad].Punch = 1f;
+            }
+        }
+
+        public void ClearSelection()
+        {
+            if (cells == null) return;
+            gridCatcher.raycastTarget = false;
+            foreach (var v in cells)
+            {
+                v.Dim.gameObject.SetActive(false);
+                v.Edge.raycastTarget = false;
+            }
+            if (padPreview != null) { Destroy(padPreview.gameObject); padPreview = null; }
+        }
+
+        /// <summary>A short bounce on a cell (gadget feedback).</summary>
+        public void Punch(int cell)
+        {
+            if (cells != null && cell >= 0 && cell < cells.Length) cells[cell].Punch = 1f;
         }
 
         /// <summary>Re-reads the PlayState and updates every cell.</summary>
@@ -137,9 +194,9 @@ namespace GridPuzzle
 
         void Style(int i)
         {
-            var c = stage.Cells[i];
+            var c = layout[i];
             var v = cells[i];
-            bool lit = play.IsVisited(i);
+            bool lit = play.IsVisited(i) || play.IsClaimed(i);
             Color bg = lit ? Palette.CellLit : Palette.CellIdle;
             Color edge = lit ? Palette.CellLitEdge : Palette.CellIdleEdge;
             Color icon = lit ? Palette.IconLit : Palette.IconIdle;
@@ -197,5 +254,12 @@ namespace GridPuzzle
                 frame.color = Color.Lerp(Palette.Frame, Palette.FinishLit, flash * 0.5f);
             }
         }
+    }
+
+    /// <summary>Forwards a pointer click on a cell to the board.</summary>
+    public class CellTap : MonoBehaviour, IPointerClickHandler
+    {
+        public System.Action OnTap;
+        public void OnPointerClick(PointerEventData e) => OnTap?.Invoke();
     }
 }

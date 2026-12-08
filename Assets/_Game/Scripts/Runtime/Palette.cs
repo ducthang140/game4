@@ -41,6 +41,7 @@ namespace GridPuzzle
         public static readonly Color TextDim = Hex("#7FA6C2");
         public static readonly Color Button = Hex("#173A57");
         public static readonly Color ButtonPressed = Hex("#2E9BE6");
+        public static readonly Color Dim = new Color(0.01f, 0.03f, 0.06f, 0.72f);
         public static readonly Color Overlay = new Color(0.02f, 0.05f, 0.09f, 0.82f);
 
         static readonly Color[] TeleportColors = { Hex("#E05CFF"), Hex("#FFD84A"), Hex("#6DFF8A"), Hex("#FF6B6B") };

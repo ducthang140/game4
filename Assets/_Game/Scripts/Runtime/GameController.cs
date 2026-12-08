@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
@@ -21,6 +22,8 @@ namespace GridPuzzle
         public const string DailyStreakKey = "gridpuzzle.daily.streak"; // consecutive dailies cleared, 1..7
         public const int DailyUnlockStage = 20;
         public const string EditorAutoStartKey = "gridpuzzle.editor.autostart";
+        public const string GadgetUsesKey = "gridpuzzle.gadget.uses.";       // + GadgetType index
+        public const string GadgetGrantedKey = "gridpuzzle.gadget.granted."; // + GadgetType index
 
         [SerializeField] StageLibrary library;
 
@@ -33,6 +36,12 @@ namespace GridPuzzle
         public int StageCount => library != null && library.Stages.Count > 0 ? library.Stages.Count : int.MaxValue;
         public StageData Stage { get; private set; }
         public PlayState Play { get; private set; }
+        /// <summary>The stage layout as changed by gadgets (Stage.Cells stays the original).</summary>
+        Cell[] layout;
+        /// <summary>The gadget being aimed, if any; for Teleport, pendingPad is the first pad chosen.</summary>
+        GadgetType? armed;
+        int pendingPad = -1;
+        int boardSibling = -1;
 
         public event System.Action<RunState> StateChanged;
         public event System.Action StageLoaded;
@@ -41,6 +50,8 @@ namespace GridPuzzle
         HudView hud;
         ControlsView controls;
         MenuView menu;
+        GadgetBar gadgets;
+        Image gadgetCatcher;
 
         public int Cleared
         {
@@ -64,6 +75,7 @@ namespace GridPuzzle
             // Older saves only stored the current stage: stage index i means stages 1..i were cleared.
             if (!PlayerPrefs.HasKey(ClearedKey)) Cleared = CampaignIndex;
             StageIndex = CampaignIndex;
+            GrantUnlockedGadgets();
             BuildUI();
             ShowMenu();
 #if UNITY_EDITOR
@@ -105,6 +117,19 @@ namespace GridPuzzle
             controls = gameObject.AddComponent<ControlsView>();
             controls.Init(safe, d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
 
+            gadgets = gameObject.AddComponent<GadgetBar>();
+            gadgets.Init(safe, PressGadget);
+            RefreshGadgets();
+
+            // While a gadget is aimed, this sits over everything but the board: a tap on it cancels.
+            var catcher = UIKit.Stretch("GadgetCancel", safe);
+            gadgetCatcher = catcher.gameObject.AddComponent<Image>();
+            gadgetCatcher.color = Color.clear;
+            gadgetCatcher.raycastTarget = true;
+            catcher.gameObject.AddComponent<CellTap>().OnTap = CancelGadget;
+            catcher.gameObject.SetActive(false);
+            board.CellTapped += TapCell;
+
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // Testing only: stage select. Compiled out of release builds.
             gameObject.AddComponent<DebugStagePicker>().Init(safe, this);
@@ -116,6 +141,7 @@ namespace GridPuzzle
 
         public void ShowMenu()
         {
+            CancelGadget();
             CancelInvoke(nameof(ShowClear));
             hud.ShowClear(false);
             SetState(RunState.Menu);
@@ -164,10 +190,12 @@ namespace GridPuzzle
 
         void Begin(StageData stage)
         {
+            CancelGadget();
             CancelInvoke(nameof(ShowClear));
             Stage = stage;
-            Play = new PlayState(new Board(Stage));
-            board.Build(Stage, Play);
+            layout = (Cell[])Stage.Cells.Clone();
+            Play = new PlayState(new Board(layout));
+            board.Build(Play);
             hud.ShowClear(false);
             menu.Hide();
             UpdateRewards();
@@ -178,12 +206,19 @@ namespace GridPuzzle
         public MoveKind Move(Dir d)
         {
             if (State != RunState.Playing) return MoveKind.Blocked;
+            // Any input outside the grid cancels an aimed gadget instead of moving.
+            if (armed != null) { CancelGadget(); return MoveKind.Blocked; }
             var kind = Play.Move(d);
             board.Refresh(kind);
             UpdateRewards();
             if (kind == MoveKind.Finished)
             {
-                if (CurrentMode == Mode.Campaign) Cleared = Mathf.Max(Cleared, StageIndex + 1);
+                if (CurrentMode == Mode.Campaign)
+                {
+                    Cleared = Mathf.Max(Cleared, StageIndex + 1);
+                    GrantUnlockedGadgets();
+                    RefreshGadgets();
+                }
                 else if (DailyDate == Today && !DailyDoneToday)
                 {
                     // Only today's daily counts (the debug picker can open other dates).
@@ -202,11 +237,119 @@ namespace GridPuzzle
             if (State == RunState.Cleared) hud.ShowClear(true, Play.RewardsCollected, Play.Board.RewardCount);
         }
 
+        /// <summary>Back to the stage's original layout. Gadget uses already spent are not refunded.</summary>
         public void Restart()
         {
             if (State != RunState.Playing) return;
-            Play.Reset();
-            board.Refresh(MoveKind.Moved, snap: true);
+            CancelGadget();
+            layout = (Cell[])Stage.Cells.Clone();
+            Play = new PlayState(new Board(layout));
+            board.Build(Play);
+            UpdateRewards();
+        }
+
+        // ---- Gadgets ----
+
+        public int GadgetUses(GadgetType t) => PlayerPrefs.GetInt(GadgetUsesKey + (int)t, 0);
+        void SetGadgetUses(GadgetType t, int n) { PlayerPrefs.SetInt(GadgetUsesKey + (int)t, Mathf.Max(0, n)); PlayerPrefs.Save(); }
+        public bool GadgetUnlocked(GadgetType t) => Cleared >= Gadgets.UnlockStage(t);
+
+        /// <summary>Each gadget grants its starting uses once, the first time it is unlocked.</summary>
+        void GrantUnlockedGadgets()
+        {
+            for (int i = 0; i < Gadgets.Count; i++)
+            {
+                var t = (GadgetType)i;
+                if (!GadgetUnlocked(t) || PlayerPrefs.GetInt(GadgetGrantedKey + i, 0) == 1) continue;
+                PlayerPrefs.SetInt(GadgetGrantedKey + i, 1);
+                SetGadgetUses(t, GadgetUses(t) + Gadgets.StartingUses);
+            }
+        }
+
+        void RefreshGadgets()
+        {
+            if (gadgets == null) return;
+            var uses = new int[Gadgets.Count];
+            var unlocked = new bool[Gadgets.Count];
+            for (int i = 0; i < Gadgets.Count; i++)
+            {
+                uses[i] = GadgetUses((GadgetType)i);
+                unlocked[i] = GadgetUnlocked((GadgetType)i);
+            }
+            gadgets.Refresh(uses, unlocked, armed);
+        }
+
+        void PressGadget(GadgetType t)
+        {
+            if (State != RunState.Playing) return;
+            bool wasArmed = armed == t;
+            CancelGadget();
+            if (wasArmed || !GadgetUnlocked(t) || GadgetUses(t) <= 0 || !Gadgets.HasTarget(t, Play)) return;
+            armed = t;
+            pendingPad = -1;
+            // Catcher above the HUD, D-pad and gadget bar; the board above the catcher.
+            gadgetCatcher.gameObject.SetActive(true);
+            gadgetCatcher.transform.SetAsLastSibling();
+            boardSibling = board.Root.GetSiblingIndex();
+            board.Root.SetAsLastSibling();
+            ShowSelection();
+            RefreshGadgets();
+        }
+
+        void ShowSelection()
+        {
+            var t = armed.Value;
+            int first = pendingPad;
+            board.SetSelection(i => Gadgets.CanUse(t, Play, i, first), first, Gadgets.FreePair(layout));
+        }
+
+        /// <summary>Drops the aimed gadget without spending a use.</summary>
+        public void CancelGadget()
+        {
+            if (armed == null) return;
+            armed = null;
+            pendingPad = -1;
+            if (gadgetCatcher != null) gadgetCatcher.gameObject.SetActive(false);
+            if (boardSibling >= 0) { board.Root.SetSiblingIndex(boardSibling); boardSibling = -1; }
+            board.ClearSelection();
+            RefreshGadgets();
+        }
+
+        void TapCell(int i)
+        {
+            if (armed == null || State != RunState.Playing) return;
+            var t = armed.Value;
+            if (!Gadgets.CanUse(t, Play, i, pendingPad)) return; // darkened cell: inside the grid, so no cancel
+            switch (t)
+            {
+                case GadgetType.Clear:
+                    ApplyLayout(Gadgets.ApplyClear(layout, i));
+                    board.Punch(i);
+                    break;
+                case GadgetType.Claim:
+                    Play.Claim(i);
+                    board.Refresh(MoveKind.Backtracked);
+                    board.Punch(i);
+                    UpdateRewards();
+                    break;
+                case GadgetType.Teleport:
+                    if (pendingPad < 0) { pendingPad = i; ShowSelection(); return; }
+                    int a = pendingPad;
+                    ApplyLayout(Gadgets.ApplyPads(layout, a, i));
+                    board.Punch(a);
+                    board.Punch(i);
+                    break;
+            }
+            // The effect is in place: only now is the use spent.
+            SetGadgetUses(t, GadgetUses(t) - 1);
+            CancelGadget();
+        }
+
+        void ApplyLayout(Cell[] cells)
+        {
+            layout = cells;
+            Play = Play.Rebase(new Board(layout));
+            board.Build(Play);
             UpdateRewards();
         }
 
@@ -220,8 +363,15 @@ namespace GridPuzzle
 
         void UpdateRewards() => hud.SetRewards(Play.RewardsCollected, Play.Board.RewardCount);
 
+        void Update()
+        {
+            var kb = Keyboard.current;
+            if (armed != null && kb != null && kb.escapeKey.wasPressedThisFrame) CancelGadget();
+        }
+
         void SetState(RunState s)
         {
+            if (s != RunState.Playing) CancelGadget();
             State = s;
             StateChanged?.Invoke(s);
         }

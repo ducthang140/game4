@@ -24,6 +24,8 @@ namespace GridPuzzle
         readonly int[] stepOfCell = new int[Board.N]; // index into steps of the step that visited a cell, -1 if unvisited
 
         public long Visited { get; private set; }
+        /// <summary>Reward cells collected with the Claim gadget (not on the trail).</summary>
+        public long Claimed { get; private set; }
         public bool IsFinished { get; private set; }
 
         public PlayState(Board board)
@@ -37,6 +39,7 @@ namespace GridPuzzle
             steps.Clear();
             for (int i = 0; i < stepOfCell.Length; i++) stepOfCell[i] = -1;
             IsFinished = false;
+            Claimed = 0;
             steps.Add(new Step { Cell = Board.Start, Dir = -1, Rot = 0, Entry = -1 });
             stepOfCell[Board.Start] = 0;
             Visited = 1L << Board.Start;
@@ -46,8 +49,27 @@ namespace GridPuzzle
         public Step Top => steps[steps.Count - 1];
         public int Position => Top.Cell;
         public int Rotations => Top.Rot;
-        public int RewardsCollected => Rules.PopCount(Visited & Board.RewardMask);
+        public int RewardsCollected => Rules.PopCount((Visited | Claimed) & Board.RewardMask);
         public bool IsVisited(int cell) => (Visited & (1L << cell)) != 0;
+        public bool IsClaimed(int cell) => (Claimed & (1L << cell)) != 0;
+
+        /// <summary>Collects a reward cell without walking to it.</summary>
+        public void Claim(int cell)
+        {
+            if (Board.Cells[cell].Type == CellType.Reward) Claimed |= 1L << cell;
+        }
+
+        /// <summary>
+        /// The same trail and claims on a changed layout. Only valid when the change touched no trail cell,
+        /// which the gadget rules guarantee (paired pads are always visited together).
+        /// </summary>
+        public PlayState Rebase(Board newBoard)
+        {
+            var p = new PlayState(newBoard);
+            for (int k = 1; k < steps.Count; k++) p.Advance(steps[k].Dir);
+            p.Claimed = Claimed & newBoard.RewardMask;
+            return p;
+        }
 
         /// <summary>Orientation as currently shown: visited pipes keep the orientation they were traversed with.</summary>
         public int EffectiveOrientation(int cell)
@@ -76,6 +98,12 @@ namespace GridPuzzle
                 return MoveKind.Backtracked;
             }
 
+            return Advance(dir);
+        }
+
+        MoveKind Advance(int dir)
+        {
+            var top = Top;
             var f = Rules.TryForward(Board, top.Cell, top.Entry, top.Rot, Visited, dir);
             if (!f.Ok) return MoveKind.Blocked;
 

@@ -69,8 +69,11 @@ namespace GridPuzzle
                 case 0: return "Collect all rewards, then reach the goal";
                 case 1: return "Pipes: enter one end, leave by the other";
                 case 5: return "Rotators turn every unused pipe 90°";
+                case 3: return "Stuck? The diamond gadget claims any reward";
                 case 10: return "Teleports link pads of the same colour";
+                case 11: return "New gadget: place your own pair of pads";
                 case 15: return "Teleports and pipes together";
+                case 20: return "New gadget: clear any cell but rewards and goals";
                 default: return null;
             }
         }
