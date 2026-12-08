@@ -6,19 +6,30 @@ using UnityEngine.UI;
 namespace GridPuzzle
 {
     /// <summary>
-    /// The single owner of run state: Playing → Cleared → next stage. Builds its UI at startup,
+    /// The single owner of run state: Menu → Playing → Cleared → next stage. Builds its UI at startup,
     /// so the scene only needs a camera and this component.
+    /// Two modes: the campaign, and the daily stage (unlocked after clearing stage 20; clearing it continues into the campaign).
     /// </summary>
     public class GameController : MonoBehaviour
     {
-        public enum RunState { Playing, Cleared }
+        public enum RunState { Menu, Playing, Cleared }
+        public enum Mode { Campaign, Daily }
 
-        public const string SaveKey = "gridpuzzle.stage";
+        public const string SaveKey = "gridpuzzle.stage";          // current campaign stage index
+        public const string ClearedKey = "gridpuzzle.cleared";     // number of campaign stages cleared
+        public const string DailyDoneKey = "gridpuzzle.daily.done"; // yyyymmdd of the last day whose daily was cleared (on that day)
+        public const string DailyStreakKey = "gridpuzzle.daily.streak"; // consecutive dailies cleared, 1..7
+        public const int DailyUnlockStage = 20;
+        public const string EditorAutoStartKey = "gridpuzzle.editor.autostart";
 
         [SerializeField] StageLibrary library;
 
         public RunState State { get; private set; }
+        public Mode CurrentMode { get; private set; }
+        /// <summary>Campaign stage index (while a daily is open, the campaign stage the player will return to).</summary>
         public int StageIndex { get; private set; }
+        /// <summary>Date of the daily stage that is open (only meaningful in Daily mode).</summary>
+        public System.DateTime DailyDate { get; private set; }
         public int StageCount => library != null && library.Stages.Count > 0 ? library.Stages.Count : int.MaxValue;
         public StageData Stage { get; private set; }
         public PlayState Play { get; private set; }
@@ -29,6 +40,20 @@ namespace GridPuzzle
         BoardView board;
         HudView hud;
         ControlsView controls;
+        MenuView menu;
+
+        public int Cleared
+        {
+            get => PlayerPrefs.GetInt(ClearedKey, 0);
+            set => PlayerPrefs.SetInt(ClearedKey, Mathf.Max(0, value));
+        }
+
+        public bool DailyUnlocked => Cleared >= DailyUnlockStage;
+        public int CampaignIndex => Mathf.Max(0, PlayerPrefs.GetInt(SaveKey, 0));
+        public static System.DateTime Today => DailySchedule.Today(System.DateTime.UtcNow);
+        public bool DailyDoneToday => PlayerPrefs.GetInt(DailyDoneKey, 0) == DailySchedule.Stamp(Today);
+        /// <summary>How many streak pips the menu lights (0..7).</summary>
+        public int DailyStreakShown => DailySchedule.ShownStreak(PlayerPrefs.GetInt(DailyDoneKey, 0), PlayerPrefs.GetInt(DailyStreakKey, 0), Today);
 
         void Awake()
         {
@@ -36,8 +61,15 @@ namespace GridPuzzle
             if (library == null) library = Resources.Load<StageLibrary>("StageLibrary");
             if (library == null || library.Stages.Count == 0)
                 Debug.LogWarning("No baked StageLibrary found; generating stages at runtime. Use Tools > Grid Puzzle > Stage Baker.");
+            // Older saves only stored the current stage: stage index i means stages 1..i were cleared.
+            if (!PlayerPrefs.HasKey(ClearedKey)) Cleared = CampaignIndex;
+            StageIndex = CampaignIndex;
             BuildUI();
-            LoadStage(PlayerPrefs.GetInt(SaveKey, 0));
+            ShowMenu();
+#if UNITY_EDITOR
+            // Stage Baker's "Play stage N" skips the menu.
+            if (PlayerPrefs.GetInt(EditorAutoStartKey, 0) == 1) { PlayerPrefs.DeleteKey(EditorAutoStartKey); StartCampaign(); }
+#endif
         }
 
         void BuildUI()
@@ -68,7 +100,7 @@ namespace GridPuzzle
             board.Init(safe, new Vector2(0, 150));
 
             hud = gameObject.AddComponent<HudView>();
-            hud.Init(safe, Restart, NextStage);
+            hud.Init(safe, Restart, NextStage, ShowMenu);
 
             controls = gameObject.AddComponent<ControlsView>();
             controls.Init(safe, d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
@@ -77,6 +109,37 @@ namespace GridPuzzle
             // Testing only: stage select. Compiled out of release builds.
             gameObject.AddComponent<DebugStagePicker>().Init(safe, this);
 #endif
+
+            menu = gameObject.AddComponent<MenuView>();
+            menu.Init(canvasGo.transform, this);
+        }
+
+        public void ShowMenu()
+        {
+            CancelInvoke(nameof(ShowClear));
+            hud.ShowClear(false);
+            SetState(RunState.Menu);
+            menu.Show();
+        }
+
+        public void StartCampaign() => LoadStage(CampaignIndex);
+
+        public void StartDaily()
+        {
+            if (DailyUnlocked && !DailyDoneToday) LoadDaily(Today);
+        }
+
+        /// <summary>Opens the daily stage for a date (any year; only month and day matter).</summary>
+        public void LoadDaily(System.DateTime date)
+        {
+            int day = DailySchedule.DayIndex(date);
+            StageData s = library != null && library.Daily.Count == DailySchedule.Days
+                ? library.Daily[day]
+                : DailySchedule.Generate(day, library != null ? library.BakeSeed : 1);
+            CurrentMode = Mode.Daily;
+            DailyDate = date.Date;
+            Begin(s);
+            hud.SetDaily(DailyDate);
         }
 
         public void LoadStage(int index)
@@ -94,10 +157,19 @@ namespace GridPuzzle
             }
             StageIndex = index;
             PlayerPrefs.SetInt(SaveKey, index);
+            CurrentMode = Mode.Campaign;
+            Begin(Stage);
+            hud.SetStage(index, StageCount);
+        }
+
+        void Begin(StageData stage)
+        {
+            CancelInvoke(nameof(ShowClear));
+            Stage = stage;
             Play = new PlayState(new Board(Stage));
             board.Build(Stage, Play);
-            hud.SetStage(index, StageCount);
             hud.ShowClear(false);
+            menu.Hide();
             UpdateRewards();
             SetState(RunState.Playing);
             StageLoaded?.Invoke();
@@ -111,6 +183,14 @@ namespace GridPuzzle
             UpdateRewards();
             if (kind == MoveKind.Finished)
             {
+                if (CurrentMode == Mode.Campaign) Cleared = Mathf.Max(Cleared, StageIndex + 1);
+                else if (DailyDate == Today && !DailyDoneToday)
+                {
+                    // Only today's daily counts (the debug picker can open other dates).
+                    PlayerPrefs.SetInt(DailyStreakKey, DailySchedule.NextStreak(PlayerPrefs.GetInt(DailyDoneKey, 0), PlayerPrefs.GetInt(DailyStreakKey, 0), Today));
+                    PlayerPrefs.SetInt(DailyDoneKey, DailySchedule.Stamp(Today));
+                    PlayerPrefs.Save();
+                }
                 SetState(RunState.Cleared);
                 Invoke(nameof(ShowClear), 0.45f);
             }
@@ -133,7 +213,9 @@ namespace GridPuzzle
         public void NextStage()
         {
             CancelInvoke(nameof(ShowClear));
-            LoadStage(StageIndex + 1);
+            // A cleared daily continues straight into the campaign, at the stage the player is up to.
+            if (CurrentMode == Mode.Daily) LoadStage(CampaignIndex);
+            else LoadStage(StageIndex + 1);
         }
 
         void UpdateRewards() => hud.SetRewards(Play.RewardsCollected, Play.Board.RewardCount);

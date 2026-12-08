@@ -11,7 +11,7 @@ namespace GridPuzzle
         RectTransform clearCard;
         float clearAnim;
 
-        public void Init(RectTransform safe, System.Action onRestart, System.Action onNext)
+        public void Init(RectTransform safe, System.Action onRestart, System.Action onNext, System.Action onMenu)
         {
             var top = new Vector2(0.5f, 1f);
             stageText = UIKit.Text("Stage", safe, "STAGE 1", 64, Palette.Text, new Vector2(500, 90), new Vector2(310, -110), new Vector2(0f, 1f), TextAnchor.MiddleLeft);
@@ -23,6 +23,9 @@ namespace GridPuzzle
 
             var restart = UIKit.Button("Restart", safe, new Vector2(220, 84), new Vector2(0, -220), top, Palette.Button, onRestart);
             UIKit.Text("Label", restart.transform, "RESTART", 34, Palette.TextDim, new Vector2(220, 84));
+
+            var menu = UIKit.Button("Menu", safe, new Vector2(180, 84), new Vector2(-270, -220), top, Palette.Button, onMenu);
+            UIKit.Text("Label", menu.transform, "MENU", 34, Palette.TextDim, new Vector2(180, 84));
 
             hintText = UIKit.Text("Hint", safe, "Collect all rewards, then reach the goal", 34, Palette.TextDim, new Vector2(1000, 60), new Vector2(0, -300), top, TextAnchor.MiddleCenter, false);
 
@@ -50,6 +53,12 @@ namespace GridPuzzle
             string hint = HintFor(index);
             hintText.gameObject.SetActive(hint != null);
             if (hint != null) hintText.text = hint;
+        }
+
+        public void SetDaily(System.DateTime date)
+        {
+            stageText.text = $"DAILY · {MenuView.ShortDate(date)}";
+            hintText.gameObject.SetActive(false);
         }
 
         /// <summary>A one-line tip on the first stages of each teaching band.</summary>

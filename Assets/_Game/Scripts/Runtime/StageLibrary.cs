@@ -9,5 +9,7 @@ namespace GridPuzzle
     {
         public int BakeSeed;
         public List<StageData> Stages = new List<StageData>();
+        /// <summary>366 daily stages, indexed by DailySchedule.DayIndex (same stage for a date every year).</summary>
+        public List<StageData> Daily = new List<StageData>();
     }
 }

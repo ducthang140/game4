@@ -47,10 +47,10 @@ namespace GridPuzzle
         }
 
         /// <summary>Generates the best of <paramref name="candidates"/> valid layouts for a stage. Never returns null.</summary>
-        public static StageData Generate(int stageIndex, int seed, int candidates = 12)
+        public static StageData Generate(int stageIndex, int seed, int candidates = 12, float? difficulty = null)
         {
             var rng = new Random(seed);
-            var recipe = StageRecipe.ForStage(stageIndex, rng);
+            var recipe = StageRecipe.ForStage(stageIndex, rng, difficulty);
             float d = recipe.Difficulty; var set = recipe.Set;
             for (int relax = 0; ; relax++)
             {

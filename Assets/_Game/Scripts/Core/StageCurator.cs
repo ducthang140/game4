@@ -42,11 +42,23 @@ namespace GridPuzzle
         /// Generates and curates <paramref name="count"/> stages. <paramref name="progress"/> receives the number of
         /// generator calls finished so far (called from worker threads).
         /// </summary>
-        public static StageData[] Build(int count, int seed, Report report = null, Action<int> progress = null, Func<bool> cancelled = null)
+        public static StageData[] Build(int count, int seed, Report report = null, Action<int> progress = null, Func<bool> cancelled = null) =>
+            Curate(count, (i, round) => StageGenerator.Generate(i, seed * 100_000 + i + round * 10_000_000), null, report, progress, cancelled);
+
+        /// <summary>
+        /// Generates and curates the 366 daily stages (indexed by <see cref="DailySchedule.DayIndex(int,int)"/>).
+        /// The <paramref name="campaign"/> stages count as already accepted, so no daily repeats or mirrors one of them.
+        /// </summary>
+        public static StageData[] BuildDaily(int bakeSeed, IList<StageData> campaign, Report report = null, Action<int> progress = null, Func<bool> cancelled = null) =>
+            Curate(DailySchedule.Days, (i, round) => DailySchedule.Generate(i, bakeSeed, round), campaign, report, progress, cancelled);
+
+        static StageData[] Curate(int count, Func<int, int, StageData> make, IList<StageData> preAccepted, Report report, Action<int> progress, Func<bool> cancelled)
         {
             report ??= new Report();
             var result = new StageData[count];
-            var codes = new int[count][][];             // accepted stages: codes of their 4 symmetric variants
+            int pre = preAccepted?.Count ?? 0;
+            var codes = new int[pre + count][][];       // accepted stages: codes of their 4 symmetric variants
+            for (int p = 0; p < pre; p++) codes[count + p] = Variants(preAccepted[p]);
             var pending = new List<int>();
             for (int i = 0; i < count; i++) pending.Add(i);
             int done = 0;
@@ -59,7 +71,7 @@ namespace GridPuzzle
                 Parallel.For(0, slots.Length, k =>
                 {
                     int i = slots[k];
-                    batch[k] = StageGenerator.Generate(i, seed * 100_000 + i + round * 10_000_000);
+                    batch[k] = make(i, round);
                     progress?.Invoke(System.Threading.Interlocked.Increment(ref done));
                 });
                 report.Generated += slots.Length;

@@ -27,7 +27,8 @@ namespace GridPuzzle.EditorTools
             EditorGUILayout.HelpBox(
                 $"Curation regenerates any stage with more than {StageCurator.MaxSolutions} solutions, fewer than " +
                 $"{StageCurator.MinDecisionFraction:P0} decision steps (min {StageCurator.MinDecisions}), or a layout that nearly matches an " +
-                "earlier stage after mirroring or rotating 180°.", MessageType.None);
+                "earlier stage after mirroring or rotating 180°.\n" +
+                $"Also bakes {DailySchedule.Days} daily stages (one per calendar date, seeded by month + day), curated the same way and never matching a campaign stage.", MessageType.None);
 
             var lib = AssetDatabase.LoadAssetAtPath<StageLibrary>(LibraryPath);
             if (lib == null || lib.Stages.Count == 0) { EditorGUILayout.HelpBox("No stages baked yet.", MessageType.Info); return; }
@@ -44,6 +45,18 @@ namespace GridPuzzle.EditorTools
                 if (GUILayout.Button($"Play stage {preview + 1}", GUILayout.Height(26))) PlayStage(preview);
                 if (GUILayout.Button("Play from stage 1", GUILayout.Height(26))) PlayStage(0);
             }
+            if (lib.Daily.Count == DailySchedule.Days)
+            {
+                var sb = new System.Text.StringBuilder($"{lib.Daily.Count} daily stages. Weekly rhythm (mean difficulty / X:S):  ");
+                for (int c = 0; c < 7; c++)
+                {
+                    float d = 0, r = 0; int n = 0;
+                    for (int i = c; i < lib.Daily.Count; i += 7) { d += lib.Daily[i].Difficulty; r += lib.Daily[i].Ratio; n++; }
+                    sb.Append($"{c + 1}: {d / n:0.00}/{r / n:0.00}  ");
+                }
+                EditorGUILayout.LabelField(sb.ToString(), EditorStyles.miniLabel);
+            }
+            else EditorGUILayout.HelpBox("No daily stages baked yet (the game will generate them at runtime). Re-bake.", MessageType.Warning);
             var style = new GUIStyle(EditorStyles.textArea) { font = Font.CreateDynamicFontFromOSFont("Consolas", 14), fontSize = 14 };
             EditorGUILayout.TextArea(s.ToAscii(), style);
 
@@ -66,13 +79,14 @@ namespace GridPuzzle.EditorTools
         static void PlayStage(int index)
         {
             PlayerPrefs.SetInt(GameController.SaveKey, index);
-            PlayerPrefs.Save();
-            if (EditorApplication.isPlaying)
+            var gc = EditorApplication.isPlaying ? Object.FindAnyObjectByType<GameController>() : null;
+            if (gc != null) gc.LoadStage(index);
+            else
             {
-                var gc = Object.FindAnyObjectByType<GameController>();
-                if (gc != null) gc.LoadStage(index);
+                PlayerPrefs.SetInt(GameController.EditorAutoStartKey, 1);
+                if (!EditorApplication.isPlaying) EditorApplication.isPlaying = true;
             }
-            else EditorApplication.isPlaying = true;
+            PlayerPrefs.Save();
         }
 
         /// <summary>Generates, curates and saves the library; also callable from scripts. Returns null if cancelled.</summary>
@@ -96,7 +110,27 @@ namespace GridPuzzle.EditorTools
             }
             finally { EditorUtility.ClearProgressBar(); }
             var stages = task.Result;
-            if (cancel || System.Array.Exists(stages, x => x == null))
+            StageData[] daily = null;
+            var dailyReport = new StageCurator.Report();
+            if (!cancel && !System.Array.Exists(stages, x => x == null))
+            {
+                done = 0;
+                var dtask = Task.Run(() => StageCurator.BuildDaily(seed, stages, dailyReport,
+                    n => System.Threading.Volatile.Write(ref done, n), () => System.Threading.Volatile.Read(ref cancel)));
+                try
+                {
+                    while (!dtask.IsCompleted)
+                    {
+                        int d = System.Threading.Volatile.Read(ref done);
+                        if (EditorUtility.DisplayCancelableProgressBar("Stage Baker", $"Daily stages: {d} generated for {DailySchedule.Days} days", Mathf.Clamp01((float)d / DailySchedule.Days)))
+                            System.Threading.Volatile.Write(ref cancel, true);
+                        dtask.Wait(50);
+                    }
+                }
+                finally { EditorUtility.ClearProgressBar(); }
+                daily = dtask.Result;
+            }
+            if (cancel || System.Array.Exists(stages, x => x == null) || daily == null || System.Array.Exists(daily, x => x == null))
             {
                 UnityEngine.Debug.LogWarning("Stage Baker: cancelled, library not changed.");
                 return null;
@@ -117,9 +151,16 @@ namespace GridPuzzle.EditorTools
                 if (StageValidator.Validate(s) != null) invalid++;
                 lib.Stages.Add(s);
             }
+            lib.Daily.Clear();
+            int dailyInvalid = 0;
+            foreach (var s in daily)
+            {
+                if (StageValidator.Validate(s) != null) dailyInvalid++;
+                lib.Daily.Add(s);
+            }
             EditorUtility.SetDirty(lib);
             AssetDatabase.SaveAssets();
-            UnityEngine.Debug.Log($"Stage Baker: {count} stages in {sw.Elapsed.TotalSeconds:0.0}s, {invalid} invalid; curation {report}.");
+            UnityEngine.Debug.Log($"Stage Baker: {count} stages + {daily.Length} daily in {sw.Elapsed.TotalSeconds:0.0}s, {invalid} + {dailyInvalid} invalid; curation {report}; daily curation {dailyReport}.");
             return lib;
         }
     }
