@@ -1,77 +1,70 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GridPuzzle
 {
     /// <summary>
-    /// Main menu: CAMPAIGN (shows the current stage) and DAILY STAGE (locked until stage 20 is cleared;
+    /// Main menu: Play (shows the current stage) and Daily stage (locked until stage 20 is cleared;
     /// shows the date and the consecutive-day streak as 7 pips; disabled once today's daily is cleared).
+    /// Lives on Canvas/MenuScreen; the object is shown and hidden as a whole.
     /// </summary>
     public class MenuView : MonoBehaviour
     {
-        static readonly string[] Months = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
-        static readonly Color Locked = new Color(1f, 1f, 1f, 0.35f);
+        static readonly string[] Months = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+        [SerializeField] Button playButton;
+        [SerializeField] TMP_Text playSub;
+        [SerializeField] Button dailyButton;
+        [Tooltip("Faded while the daily is locked or done.")]
+        [SerializeField] CanvasGroup dailyContent;
+        [SerializeField] TMP_Text dailySub;
+        [SerializeField] GameObject dailyLock;
+        [SerializeField] GameObject dailyDone;
+        [System.Serializable]
+        public struct DayTile
+        {
+            public Image tile;
+            public TMP_Text number;
+            [Tooltip("Shown once this day of the streak is cleared.")] public GameObject check;
+            [Tooltip("Shown on the next day to clear.")] public GameObject next;
+            [Tooltip("Optional reward marker (day 4 and day 7). Decorative only for now.")] public Image reward;
+        }
+
+        [SerializeField] GameObject trackRoot;
+        [Tooltip("Days 1..7 of the daily streak.")]
+        [SerializeField] DayTile[] days;
+        [Tooltip("Reward icon alpha once its day is cleared.")]
+        [SerializeField, Range(0f, 1f)] float claimedRewardAlpha = 0.35f;
+        [SerializeField] Button shopButton;
+        [SerializeField] Button coinsButton;
+        [SerializeField] TMP_Text coins;
+        [SerializeField, Range(0f, 1f)] float unavailableAlpha = 0.55f;
 
         GameController game;
-        GameObject root;
-        Text campaignSub, dailyLabel, dailySub;
-        Button daily;
-        Image dailyImage;
-        Image[] pips;
-        Text coins;
 
         public static string ShortDate(System.DateTime d) => $"{d.Day} {Months[d.Month - 1]}";
 
-        public void Init(Transform canvas, GameController game)
+        public void Bind(GameController game)
         {
             this.game = game;
-            var bg = UIKit.Stretch("Menu", canvas).gameObject.AddComponent<Image>();
-            bg.color = Palette.Page;
-            bg.raycastTarget = true; // block the board and HUD underneath
-            root = bg.gameObject;
-            var safe = UIKit.Stretch("SafeArea", root.transform);
-            safe.gameObject.AddComponent<SafeArea>();
-
-            UIKit.Text("Title", safe, Application.productName.ToUpperInvariant(), 96, Palette.Text, new Vector2(1000, 140), new Vector2(0, 560));
-            UIKit.Image("TitleIcon", safe, SpriteFactory.Diamond, Palette.RewardLit, new Vector2(90, 90), new Vector2(0, 430));
-
-            // Campaign
-            var campaign = UIKit.Button("Campaign", safe, new Vector2(760, 260), new Vector2(0, 120), new Vector2(0.5f, 0.5f), Palette.ButtonPressed, game.StartCampaign);
-            UIKit.Text("Label", campaign.transform, "CAMPAIGN", 76, Color.white, new Vector2(740, 110), new Vector2(0, 40));
-            campaignSub = UIKit.Text("Stage", campaign.transform, "STAGE 1", 48, Palette.Text, new Vector2(740, 80), new Vector2(0, -55));
-
-            // Daily
-            daily = UIKit.Button("Daily", safe, new Vector2(760, 260), new Vector2(0, -210), new Vector2(0.5f, 0.5f), Palette.Button, game.StartDaily);
-            dailyImage = daily.GetComponent<Image>();
-            dailyLabel = UIKit.Text("Label", daily.transform, "DAILY STAGE", 68, Palette.Text, new Vector2(740, 100), new Vector2(0, 62));
-            dailySub = UIKit.Text("Sub", daily.transform, "", 40, Palette.TextDim, new Vector2(740, 64), new Vector2(0, -8));
-            // Shop
-            var shop = UIKit.Button("Shop", safe, new Vector2(760, 150), new Vector2(0, -470), new Vector2(0.5f, 0.5f), Palette.Button, game.OpenStore);
-            UIKit.Image("Coin", shop.transform, SpriteFactory.Coin, Palette.Coin, new Vector2(64, 64), new Vector2(-150, 0));
-            UIKit.Text("Label", shop.transform, "SHOP", 64, Palette.Text, new Vector2(300, 100), new Vector2(30, 0));
-
-            // Coin balance
-            var pill = UIKit.Image("Coins", safe, SpriteFactory.Panel, Palette.Frame, new Vector2(260, 96), new Vector2(-170, -110), new Vector2(1f, 1f));
-            UIKit.Image("Coin", pill.transform, SpriteFactory.Coin, Palette.Coin, new Vector2(54, 54), new Vector2(-82, 0));
-            coins = UIKit.Text("Count", pill.transform, "0", 44, Palette.Text, new Vector2(170, 80), new Vector2(30, 0));
+            playButton.onClick.AddListener(game.StartCampaign);
+            dailyButton.onClick.AddListener(game.StartDaily);
+            shopButton.onClick.AddListener(game.OpenStore);
+            if (coinsButton != null) coinsButton.onClick.AddListener(game.OpenStore);
             Wallet.Changed += RefreshCoins;
-
-            pips = new Image[7];
-            for (int i = 0; i < 7; i++)
-                pips[i] = UIKit.Image("Pip" + i, daily.transform, SpriteFactory.Diamond, Palette.RewardIdle, new Vector2(46, 46), new Vector2((i - 3) * 62, -82));
-
             Hide();
         }
 
         public void Show()
         {
-            root.SetActive(true);
+            gameObject.SetActive(true);
             Refresh();
         }
 
-        public void Hide() => root.SetActive(false);
+        public void Hide() => gameObject.SetActive(false);
 
-        public bool Visible => root.activeSelf;
+        public bool Visible => gameObject.activeSelf;
 
         void OnDestroy() => Wallet.Changed -= RefreshCoins;
 
@@ -82,36 +75,44 @@ namespace GridPuzzle
 
         void Refresh()
         {
-            campaignSub.text = $"STAGE {game.CampaignIndex + 1}";
+            playSub.text = $"Stage {game.CampaignIndex + 1}";
             RefreshCoins();
 
             bool unlocked = game.DailyUnlocked, done = game.DailyDoneToday;
             bool playable = unlocked && !done;
-            daily.interactable = playable;
-            dailyImage.color = playable ? Palette.Button : Palette.Frame;
-            dailyLabel.color = playable ? Palette.Text : Palette.TextDim;
+            dailyButton.interactable = playable;
+            if (dailyContent != null) dailyContent.alpha = playable ? 1f : unavailableAlpha;
+            if (dailyLock != null) dailyLock.SetActive(!unlocked);
+            if (dailyDone != null) dailyDone.SetActive(unlocked && done);
 
-            var today = GameController.Today;
             int streak = game.DailyStreakShown;
-            var dim = new Color(Palette.RewardIdle.r, Palette.RewardIdle.g, Palette.RewardIdle.b, 0.35f);
-            for (int i = 0; i < pips.Length; i++)
+            var t = Palette.Theme;
+            if (trackRoot != null) trackRoot.SetActive(unlocked);
+            for (int i = 0; i < days.Length; i++)
             {
-                pips[i].gameObject.SetActive(unlocked);
-                // One lit pip per consecutive daily cleared.
-                bool lit = i < streak;
-                pips[i].color = lit ? Palette.RewardLit : dim;
-                pips[i].rectTransform.localScale = Vector3.one * (lit ? 1.15f : 1f);
+                var d = days[i];
+                bool cleared = i < streak;
+                d.tile.color = cleared ? t.accent : t.trackFuture;
+                if (d.number != null) { d.number.gameObject.SetActive(!cleared); d.number.color = t.trackFutureText; }
+                if (d.check != null) d.check.SetActive(cleared);
+                if (d.next != null) d.next.SetActive(!cleared && i == streak && !done);
+                if (d.reward != null)
+                {
+                    var c = d.reward.color;
+                    d.reward.color = new Color(c.r, c.g, c.b, cleared ? claimedRewardAlpha : 1f);
+                }
             }
 
+            var today = GameController.Today;
             if (!unlocked)
             {
-                dailySub.text = $"CLEAR STAGE {GameController.DailyUnlockStage} TO UNLOCK";
+                dailySub.text = $"Clear stage {GameController.DailyUnlockStage} to unlock";
                 dailySub.color = Palette.TextDim;
             }
             else if (done)
             {
-                dailySub.text = $"{ShortDate(today)}  ·  DONE";
-                dailySub.color = Palette.FinishLit;
+                dailySub.text = $"{ShortDate(today)}  ·  Done";
+                dailySub.color = Palette.Good;
             }
             else
             {

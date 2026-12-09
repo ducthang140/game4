@@ -1,3 +1,4 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -6,84 +7,71 @@ namespace GridPuzzle
     /// <summary>
     /// Opens when the player taps a gadget that has no uses left: buy one use with coins, or watch a
     /// rewarded ad for one. This is the only place coins are spent. Tapping outside the card closes it.
+    /// Lives on Canvas/RefillPopup (the dim background); the card swallows its own taps.
     /// </summary>
     public class RefillPopup : MonoBehaviour
     {
-        GameObject root;
-        Text title, balance, buyLabel, adLabel;
-        Image icon;
-        Button buy, ad;
-        GameObject getCoins;
+        [SerializeField] RectTransform card;
+        [SerializeField] TMP_Text title;
+        [SerializeField] Image icon;
+        [SerializeField] TMP_Text balance;
+        [SerializeField] Button buy;
+        [SerializeField] TMP_Text buyLabel;
+        [SerializeField] Button getCoins;
+        [SerializeField] Button ad;
+        [SerializeField] TMP_Text adLabel;
+
         GadgetType gadget;
         System.Action openStore;
         System.Action<GadgetType> refilled;
+        float anim;
 
-        public bool Visible => root.activeSelf;
+        public bool Visible => gameObject.activeSelf;
 
-        public void Init(Transform canvas, System.Action openStore, System.Action<GadgetType> refilled)
+        public void Bind(System.Action openStore, System.Action<GadgetType> refilled)
         {
             this.openStore = openStore;
             this.refilled = refilled;
-
-            var bg = UIKit.Stretch("RefillPopup", canvas).gameObject.AddComponent<Image>();
-            bg.color = Palette.Overlay;
-            bg.raycastTarget = true;
-            bg.gameObject.AddComponent<CellTap>().OnTap = Hide; // tap outside the card
-            root = bg.gameObject;
-
-            var card = UIKit.Image("Card", root.transform, SpriteFactory.Panel, Palette.Frame, new Vector2(760, 680), new Vector2(0, 60));
-            card.raycastTarget = true;
-            card.gameObject.AddComponent<CellTap>(); // swallows taps on the card so they don't bubble up and close it
-            card.gameObject.AddComponent<Outline>().effectColor = Palette.FrameEdge;
-            var c = card.rectTransform;
-
-            title = UIKit.Text("Title", c, "", 60, Palette.Text, new Vector2(720, 90), new Vector2(0, 260));
-            icon = UIKit.Image("Icon", c, null, Color.white, new Vector2(110, 110), new Vector2(0, 150));
-            UIKit.Image("Coin", c, SpriteFactory.Coin, Palette.Coin, new Vector2(48, 48), new Vector2(-60, 55));
-            balance = UIKit.Text("Balance", c, "", 44, Palette.Text, new Vector2(300, 60), new Vector2(60, 55), null, TextAnchor.MiddleLeft);
-
-            buy = UIKit.Button("Buy", c, new Vector2(580, 120), new Vector2(0, -55), new Vector2(0.5f, 0.5f), Palette.ButtonPressed, Buy);
-            buyLabel = UIKit.Text("Label", buy.transform, "", 46, Color.white, new Vector2(460, 100), new Vector2(-30, 0));
-            UIKit.Image("Coin", buy.transform, SpriteFactory.Coin, Palette.Coin, new Vector2(52, 52), new Vector2(225, 0));
-
-            var gc = UIKit.Button("GetCoins", c, new Vector2(320, 60), new Vector2(0, -150), new Vector2(0.5f, 0.5f), Palette.Frame, () => openStore());
-            UIKit.Text("Label", gc.transform, "GET COINS ›", 34, Palette.Coin, new Vector2(320, 60));
-            getCoins = gc.gameObject;
-
-            ad = UIKit.Button("Ad", c, new Vector2(580, 120), new Vector2(0, -250), new Vector2(0.5f, 0.5f), Palette.Button, WatchAd);
-            adLabel = UIKit.Text("Label", ad.transform, "", 46, Palette.Text, new Vector2(560, 100));
-
-            Wallet.Changed += Refresh;
-            root.SetActive(false);
+            var tap = GetComponent<CellTap>();
+            if (tap == null) tap = gameObject.AddComponent<CellTap>();
+            tap.OnTap = Hide; // tap outside the card
+            buy.onClick.AddListener(Buy);
+            getCoins.onClick.AddListener(() => this.openStore());
+            ad.onClick.AddListener(WatchAd);
+            gameObject.SetActive(false);
         }
 
-        void OnDestroy() => Wallet.Changed -= Refresh;
+        void OnEnable() => Wallet.Changed += Refresh;
+        void OnDisable() => Wallet.Changed -= Refresh;
 
         public void Show(GadgetType t)
         {
             gadget = t;
-            root.SetActive(true);
-            root.transform.SetAsLastSibling();
+            gameObject.SetActive(true);
+            transform.SetAsLastSibling();
+            anim = 1f;
             Refresh();
         }
 
-        public void Hide() => root.SetActive(false);
+        public void Hide() => gameObject.SetActive(false);
 
         void Refresh()
         {
-            if (root == null || !root.activeSelf) return;
+            if (!gameObject.activeSelf) return;
             int price = ShopCatalog.GadgetPrice(gadget);
             bool afford = Wallet.Coins >= price;
-            title.text = $"OUT OF {ShopCatalog.GadgetName(gadget)}";
+            title.text = $"Out of {ShopCatalog.GadgetName(gadget)}";
             icon.sprite = GadgetBar.IconOf(gadget);
-            icon.color = GadgetBar.ColorOf(gadget);
+            icon.color = GadgetBar.IconTint;
             balance.text = Wallet.Coins.ToString();
-            buyLabel.text = $"BUY 1  ·  {price}";
+            buyLabel.text = $"Buy 1  ·  {price}";
             buy.interactable = afford;
-            getCoins.SetActive(!afford);
+            buyLabel.color = afford ? Palette.Theme.accentText : Palette.TextDim;
+            getCoins.gameObject.SetActive(!afford);
             bool adOk = AdService.RewardedAvailable;
             ad.interactable = adOk;
-            adLabel.text = adOk ? $"WATCH AD  ·  +{ShopCatalog.AdRewardUses}" : "WATCH AD  ·  SOON";
+            adLabel.color = adOk ? Palette.Text : Palette.TextDim;
+            adLabel.text = adOk ? $"Watch ad  ·  +{ShopCatalog.AdRewardUses}" : "Watch ad  ·  soon";
         }
 
         void Buy()
@@ -104,6 +92,15 @@ namespace GridPuzzle
                 Hide();
                 refilled(t);
             });
+        }
+
+        void Update()
+        {
+            if (anim <= 0 || card == null) return;
+            anim = Mathf.MoveTowards(anim, 0, Time.unscaledDeltaTime * 5f);
+            float t = 1f - anim;
+            float back = 1f + 2.2f * Mathf.Pow(t - 1, 3) + 1.2f * Mathf.Pow(t - 1, 2); // ease-out-back
+            card.localScale = Vector3.one * Mathf.LerpUnclamped(0.8f, 1f, back);
         }
     }
 }

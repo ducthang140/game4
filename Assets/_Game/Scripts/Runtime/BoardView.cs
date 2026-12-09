@@ -1,38 +1,59 @@
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GridPuzzle
 {
-    /// <summary>Draws a stage and the current PlayState. Purely visual: all rules live in Core.</summary>
+    /// <summary>
+    /// Draws a stage and the current PlayState. Purely visual: all rules live in Core.
+    /// Layout lives in the scene (Canvas/…/GameScreen/BoardArea/Board); cells, trail arrows and the token are prefabs.
+    /// The Board object is laid out in fixed design units and scaled to fit by FitInParent.
+    /// </summary>
     public class BoardView : MonoBehaviour
     {
-        public const float CellSize = 150f, Gap = 10f, Pad = 24f;
+        public const float CellSize = 150f, Gap = 3f, Pad = 12f;
+        /// <summary>Inset of the inner square (the Fill) from the cell edge.</summary>
+        public const float Inset = 7f;
+        public const float InnerSize = CellSize - Inset * 2;
         const float Step = CellSize + Gap;
 
-        class CellView
-        {
-            public RectTransform Rt;
-            public Image Bg, Edge, Icon, Dim;
-            public Text Label;
-            public float Angle, TargetAngle;
-            public float Punch;
-        }
+        [Tooltip("Direct child of the game screen; moved above the gadget catcher while a gadget is aimed.")]
+        [SerializeField] RectTransform area;
+        [Tooltip("The white board card (flashes on finish).")]
+        [SerializeField] Image frame;
+        [Tooltip("Parent the cells, arrows and token are spawned into.")]
+        [SerializeField] RectTransform cellsParent;
+        [Tooltip("Swallows taps in the gaps between cells while a gadget is aimed.")]
+        [SerializeField] Image gridCatcher;
+        [SerializeField] CellView cellPrefab;
+        [SerializeField] Image arrowPrefab;
+        [SerializeField] RectTransform tokenPrefab;
+        [Tooltip("Draw the player token. Off: the lit path shows where the player is, and a blocked move shakes the current cell.")]
+        [SerializeField] bool showToken = false;
+        [SerializeField] string startLabel = "START";
+        [SerializeField] string finishLabel = "FINISH";
+        [Tooltip("Size of block icons (walls, rewards, teleports, goal) relative to the cell.")]
+        [SerializeField, Range(0.3f, 1f)] float iconScale = 0.6f;
+        [SerializeField, Range(0.3f, 1f)] float rotatorScale = 0.8f;
+        [SerializeField, Range(0.1f, 1f)] float emptyMarkScale = 0.3f;
+        [Tooltip("START / FINISH label position and scale while the token sits on that cell, so the label stays readable.")]
+        [SerializeField] Vector2 labelUnderTokenOffset = new Vector2(0, -52);
+        [SerializeField, Range(0.3f, 1f)] float labelUnderTokenScale = 0.55f;
+        [Tooltip("Scale of cells an aimed gadget can't be used on.")]
+        [SerializeField, Range(0.7f, 1f)] float untargetableScale = 0.9f;
 
-        RectTransform root;
-        Image frame;
         CellView[] cells;
         RectTransform token;
-        Image tokenRing;
         readonly List<Image> arrows = new List<Image>();
         Vector2 tokenTarget;
         float tokenPop, shake, flash;
+        Color frameColor;
         Cell[] layout;
         PlayState play;
-        Image gridCatcher, padPreview;
+        Image padPreview;
+        bool[] tiled;
 
-        public RectTransform Root => root;
+        public RectTransform Root => area;
         /// <summary>Called with the cell index when a cell is tapped while a gadget selection is shown.</summary>
         public event System.Action<int> CellTapped;
 
@@ -44,14 +65,10 @@ namespace GridPuzzle
 
         public static Vector2 FrameSize => new Vector2(Board.W * Step - Gap + Pad * 2, Board.H * Step - Gap + Pad * 2);
 
-        public void Init(RectTransform parent, Vector2 anchoredPos)
+        void Awake()
         {
-            frame = UIKit.Image("Board", parent, SpriteFactory.Panel, Palette.Frame, FrameSize, anchoredPos);
-            frame.raycastTarget = false;
-            var edge = frame.gameObject.AddComponent<Outline>();
-            edge.effectColor = Palette.FrameEdge;
-            edge.effectDistance = new Vector2(4, -4);
-            root = frame.rectTransform;
+            if (frame != null) frameColor = frame.color;
+            if (gridCatcher != null) gridCatcher.raycastTarget = false;
         }
 
         public void Build(PlayState p)
@@ -59,61 +76,77 @@ namespace GridPuzzle
             play = p;
             layout = p.Board.Cells;
             var s = p.Board;
-            for (int i = root.childCount - 1; i >= 0; i--) Destroy(root.GetChild(i).gameObject);
+            for (int i = cellsParent.childCount - 1; i >= 0; i--) Destroy(cellsParent.GetChild(i).gameObject);
             arrows.Clear();
-
-            // Swallows taps in the gaps between cells while selecting, so they don't cancel the gadget.
-            gridCatcher = UIKit.Image("GridCatcher", root, null, Color.clear, FrameSize - Vector2.one * Pad * 2);
-            gridCatcher.raycastTarget = false;
+            padPreview = null;
+            var theme = Palette.Theme;
 
             cells = new CellView[Board.N];
+            tiled = new bool[Board.N];
             for (int i = 0; i < Board.N; i++)
             {
                 var c = s.Cells[i];
-                var v = new CellView();
-                v.Edge = UIKit.Image("Cell" + i, root, SpriteFactory.RoundedSquare, Palette.CellIdleEdge, Vector2.one * CellSize, PosOf(i));
-                v.Rt = v.Edge.rectTransform;
-                v.Bg = UIKit.Image("Fill", v.Rt, SpriteFactory.RoundedSquare, Palette.CellIdle, Vector2.one * (CellSize - 8));
+                var v = Instantiate(cellPrefab, cellsParent);
+                v.name = "Cell" + i;
+                v.Rt.anchoredPosition = PosOf(i);
+                v.Rt.sizeDelta = Vector2.one * CellSize;
                 Sprite icon = null;
-                float iconSize = CellSize * 0.62f;
+                float iconSize = CellSize * iconScale;
                 switch (c.Type)
                 {
-                    case CellType.Wall: icon = SpriteFactory.Cross; break;
-                    case CellType.Reward: icon = SpriteFactory.Diamond; break;
-                    case CellType.Rotator: icon = SpriteFactory.RotateArrow; break;
-                    case CellType.Teleport: icon = SpriteFactory.Ring; break;
-                    case CellType.Finish: icon = SpriteFactory.Target; break;
+                    case CellType.Wall: icon = theme.wallIconSprite; break;
+                    case CellType.Reward: icon = theme.rewardIconSprite; break;
+                    case CellType.Rotator: icon = theme.rotatorIcon; iconSize = CellSize * rotatorScale; break;
+                    case CellType.Teleport: icon = theme.teleportIcon; break;
+                    case CellType.Finish: icon = theme.finishIcon; break;
+                    case CellType.Empty: icon = theme.emptyIcon; iconSize = CellSize * emptyMarkScale; break;
                     case CellType.Directional:
-                        icon = c.Shape == PipeShape.Straight ? SpriteFactory.PipeStraight : SpriteFactory.PipeCorner;
-                        iconSize = CellSize - 8; // pipes reach the cell edges
+                        icon = c.Shape == PipeShape.Straight ? theme.pipeStraight : theme.pipeCorner;
+                        iconSize = InnerSize; // pipes run edge to edge of the inner square
                         break;
                 }
-                if (icon != null) v.Icon = UIKit.Image("Icon", v.Rt, icon, Palette.IconIdle, Vector2.one * iconSize);
-                if (c.Type == CellType.Start)
-                    v.Label = UIKit.Text("Label", v.Rt, "START", 34, Palette.Page, new Vector2(CellSize, 60));
-                if (c.Type == CellType.Directional)
+                // Whole-cell tile art replaces the drawn square and icon where the theme has it.
+                bool label = c.Type == CellType.Start || c.Type == CellType.Finish;
+                if (label && theme.plainTile != null) { icon = theme.plainTile; iconSize = CellSize; tiled[i] = true; }
+                else if (TileFor(c, out var tile)) { icon = tile.unlit; iconSize = CellSize; tiled[i] = true; }
+                if (tiled[i] && v.Fill != null) v.Fill.gameObject.SetActive(false);
+                if (v.Icon != null)
                 {
-                    v.Angle = v.TargetAngle = -90f * p.EffectiveOrientation(i);
+                    v.Icon.gameObject.SetActive(icon != null);
+                    v.Icon.sprite = icon;
+                    v.Icon.rectTransform.sizeDelta = Vector2.one * iconSize;
+                }
+                if (v.Label != null)
+                {
+                    v.Label.gameObject.SetActive(label);
+                    v.Label.text = c.Type == CellType.Start ? startLabel : finishLabel;
+                }
+                if (c.Type == CellType.Directional && v.Icon != null)
+                {
+                    v.Angle = v.TargetAngle = PipeAngle(i);
                     v.Icon.rectTransform.localEulerAngles = new Vector3(0, 0, v.Angle);
                 }
-                v.Dim = UIKit.Image("Dim", v.Rt, SpriteFactory.RoundedSquare, Palette.Dim, Vector2.one * CellSize);
-                v.Dim.gameObject.SetActive(false);
+                if (v.Dim != null) v.Dim.gameObject.SetActive(false);
+                if (v.Target != null) v.Target.gameObject.SetActive(false);
+                v.Scale = v.BaseScale = 1f;
                 int index = i;
-                v.Edge.gameObject.AddComponent<CellTap>().OnTap = () => CellTapped?.Invoke(index);
+                var tap = v.Edge.GetComponent<CellTap>();
+                if (tap == null) tap = v.Edge.gameObject.AddComponent<CellTap>();
+                tap.OnTap = () => CellTapped?.Invoke(index);
                 v.Edge.raycastTarget = false;
                 cells[i] = v;
             }
 
-            token = UIKit.Rect("Token", root, new Vector2(0.5f, 0.5f), PosOf(p.Position), Vector2.one * 64).GetComponent<RectTransform>();
-            tokenRing = UIKit.Image("Ring", token, SpriteFactory.Circle, Palette.TokenRing, Vector2.one * 64);
-            UIKit.Image("Dot", token, SpriteFactory.Circle, Palette.Token, Vector2.one * 40);
+            token = Instantiate(tokenPrefab, cellsParent);
+            token.name = "Token";
+            token.gameObject.SetActive(showToken);
+            token.anchoredPosition = PosOf(p.Position);
             tokenTarget = token.anchoredPosition;
-            padPreview = null;
             Refresh(MoveKind.Moved, snap: true);
         }
 
         /// <summary>
-        /// Shows a gadget selection: cells that can't be picked are darkened, and the grid takes taps.
+        /// Shows a gadget selection: cells that can't be picked are dimmed, and the grid takes taps.
         /// pendingPad (with pendingPair) previews the first pad of a teleport pair.
         /// </summary>
         public void SetSelection(System.Func<int, bool> selectable, int pendingPad = -1, int pendingPair = 0)
@@ -123,13 +156,32 @@ namespace GridPuzzle
             for (int i = 0; i < cells.Length; i++)
             {
                 bool ok = selectable(i);
-                cells[i].Dim.gameObject.SetActive(!ok && i != pendingPad);
+                bool dim = !ok && i != pendingPad;
+                cells[i].Dim.gameObject.SetActive(dim);
+                cells[i].Dim.color = Palette.Theme.untargetableDim;
+                if (cells[i].Target != null) cells[i].Target.gameObject.SetActive(ok && i != pendingPad);
+                cells[i].BaseScale = dim ? untargetableScale : 1f;
                 cells[i].Edge.raycastTarget = true;
             }
             if (padPreview != null) { Destroy(padPreview.gameObject); padPreview = null; }
             if (pendingPad >= 0)
             {
-                padPreview = UIKit.Image("PadPreview", cells[pendingPad].Rt, SpriteFactory.Ring, Palette.Teleport(pendingPair), Vector2.one * CellSize * 0.62f);
+                var go = new GameObject("PadPreview", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(cells[pendingPad].Rt, false);
+                padPreview = go.GetComponent<Image>();
+                padPreview.raycastTarget = false;
+                if (TeleportTile(pendingPair, out var tile))
+                {
+                    padPreview.sprite = tile.unlit;
+                    padPreview.color = new Color(1, 1, 1, 0.9f);
+                    padPreview.rectTransform.sizeDelta = Vector2.one * CellSize;
+                }
+                else
+                {
+                    padPreview.sprite = Palette.Theme.teleportIcon;
+                    padPreview.color = Palette.Teleport(pendingPair);
+                    padPreview.rectTransform.sizeDelta = Vector2.one * CellSize * iconScale;
+                }
                 cells[pendingPad].Punch = 1f;
             }
         }
@@ -141,6 +193,8 @@ namespace GridPuzzle
             foreach (var v in cells)
             {
                 v.Dim.gameObject.SetActive(false);
+                if (v.Target != null) v.Target.gameObject.SetActive(false);
+                v.BaseScale = 1f;
                 v.Edge.raycastTarget = false;
             }
             if (padPreview != null) { Destroy(padPreview.gameObject); padPreview = null; }
@@ -186,10 +240,59 @@ namespace GridPuzzle
         {
             while (arrows.Count <= index)
             {
-                var a = UIKit.Image("Arrow", root, SpriteFactory.Triangle, Palette.TrailArrow, new Vector2(26, 22));
+                var a = Instantiate(arrowPrefab, cellsParent);
+                a.name = "Arrow";
+                a.color = Palette.TrailArrow;
                 arrows.Add(a);
             }
             return arrows[index];
+        }
+
+        float PipeAngle(int i) => -90f * play.EffectiveOrientation(i) + (tiled[i] ? Palette.Theme.pipeTileRotation : 0f);
+
+        static bool TeleportTile(int pair, out UITheme.CellTile tile)
+        {
+            var t = Palette.Theme.teleportTiles;
+            tile = default;
+            if (t == null || t.Length == 0) return false;
+            tile = t[((pair % t.Length) + t.Length) % t.Length];
+            return tile.Valid;
+        }
+
+        static bool TileFor(Cell c, out UITheme.CellTile tile)
+        {
+            var t = Palette.Theme;
+            switch (c.Type)
+            {
+                case CellType.Empty: tile = t.emptyTile; break;
+                case CellType.Wall: tile = t.wallTile; break;
+                case CellType.Reward: tile = t.rewardTile; break;
+                case CellType.Rotator: tile = t.rotatorTile; break;
+                case CellType.Directional: tile = c.Shape == PipeShape.Straight ? t.pipeStraightTile : t.pipeCornerTile; break;
+                case CellType.Teleport: return TeleportTile(c.Pair, out tile);
+                default: tile = default; break;
+            }
+            return tile.Valid;
+        }
+
+        /// <summary>Tile cells: swap the lit/unlit art (start and finish: tint the plain tile and label).</summary>
+        void StyleTile(int i, bool lit)
+        {
+            var c = layout[i];
+            var v = cells[i];
+            var theme = Palette.Theme;
+            v.Edge.color = Color.clear; // still takes taps while a gadget is aimed
+            Color tint = Color.white, text = Color.white;
+            if (c.Type == CellType.Start) { tint = theme.startTile; text = theme.startText; }
+            else if (c.Type == CellType.Finish)
+            {
+                tint = lit ? theme.finishLitTile : theme.finishTile;
+                text = lit ? theme.finishLitText : theme.finishText;
+            }
+            else if (TileFor(c, out var tile) && v.Icon != null) v.Icon.sprite = tile.Get(lit);
+            if (c.Type == CellType.Directional) v.TargetAngle = PipeAngle(i);
+            if (v.Icon != null) v.Icon.color = tint;
+            if (v.Label != null) v.Label.color = text;
         }
 
         void Style(int i)
@@ -197,23 +300,29 @@ namespace GridPuzzle
             var c = layout[i];
             var v = cells[i];
             bool lit = play.IsVisited(i) || play.IsClaimed(i);
+            if (tiled[i]) { StyleTile(i, lit); return; }
             Color bg = lit ? Palette.CellLit : Palette.CellIdle;
             Color edge = lit ? Palette.CellLitEdge : Palette.CellIdleEdge;
             Color icon = lit ? Palette.IconLit : Palette.IconIdle;
             switch (c.Type)
             {
-                case CellType.Wall: bg = Palette.Wall; edge = Palette.Wall; icon = Palette.WallIcon; break;
+                case CellType.Empty: icon = lit ? Palette.IconLit : Palette.EmptyMark; break;
+                case CellType.Wall: bg = Palette.Wall; edge = Palette.WallEdge; icon = Palette.WallIcon; break;
                 case CellType.Start: bg = Palette.Start; edge = Palette.FinishLit; break;
-                case CellType.Finish: bg = lit ? Palette.FinishLit : Palette.FinishIdle; edge = Palette.FinishLit; icon = Color.white; break;
+                case CellType.Finish: bg = lit ? Palette.FinishLit : Palette.FinishIdle; edge = Palette.FinishLit; icon = lit ? Color.white : Palette.FinishLit; break;
                 case CellType.Reward:
                     bg = lit ? Palette.RewardLit : Palette.RewardIdle;
                     edge = lit ? Palette.RewardIcon : Palette.RewardLit;
                     icon = lit ? Color.white : Palette.RewardIcon;
                     break;
-                case CellType.Teleport: icon = Palette.Teleport(c.Pair); edge = lit ? Palette.CellLitEdge : Color.Lerp(Palette.CellIdleEdge, icon, 0.5f); break;
-                case CellType.Directional: v.TargetAngle = -90f * play.EffectiveOrientation(i); break;
+                case CellType.Teleport:
+                    icon = Palette.Teleport(c.Pair);
+                    if (lit) { icon = Color.white; bg = Palette.Teleport(c.Pair); edge = Color.Lerp(bg, Color.black, 0.12f); }
+                    else edge = Color.Lerp(Palette.CellIdleEdge, icon, 0.5f);
+                    break;
+                case CellType.Directional: v.TargetAngle = PipeAngle(i); break;
             }
-            v.Bg.color = bg;
+            v.Fill.color = bg;
             v.Edge.color = edge;
             if (v.Icon != null) v.Icon.color = icon;
         }
@@ -231,15 +340,34 @@ namespace GridPuzzle
             shake = Mathf.MoveTowards(shake, 0, dt * 5f);
             float s = 1f + 0.5f * Mathf.Sin(tokenPop * Mathf.PI);
             token.localScale = Vector3.one * s;
-            if (shake > 0) token.anchoredPosition = tokenTarget + new Vector2(Mathf.Sin(shake * 40f) * 10f * shake, 0);
+            var shakeOffset = new Vector2(Mathf.Sin(shake * 40f) * 10f * shake, 0);
+            if (shake > 0) token.anchoredPosition = tokenTarget + shakeOffset;
+            if (!showToken) cells[play.Position].Rt.anchoredPosition = PosOf(play.Position) + shakeOffset;
 
+            // Targets pulse while a gadget is aimed.
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
             for (int i = 0; i < cells.Length; i++)
             {
                 var v = cells[i];
-                if (v.Punch > 0)
+                bool scaling = v.Punch > 0 || !Mathf.Approximately(v.Scale, v.BaseScale);
+                if (v.Punch > 0) v.Punch = Mathf.MoveTowards(v.Punch, 0, dt * 5f);
+                if (scaling)
                 {
-                    v.Punch = Mathf.MoveTowards(v.Punch, 0, dt * 5f);
-                    v.Rt.localScale = Vector3.one * (1f + 0.1f * Mathf.Sin(v.Punch * Mathf.PI));
+                    v.Scale = Mathf.MoveTowards(v.Scale, v.BaseScale, dt * 1.5f);
+                    v.Rt.localScale = Vector3.one * (v.Scale * (1f + 0.1f * Mathf.Sin(v.Punch * Mathf.PI)));
+                }
+                if (v.Target != null && v.Target.gameObject.activeSelf)
+                {
+                    var c = Palette.Target;
+                    v.Target.color = new Color(c.r, c.g, c.b, Mathf.Lerp(0.55f, 1f, pulse));
+                    v.Target.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.98f, 1.06f, pulse);
+                }
+                if (v.Label != null && v.Label.gameObject.activeSelf)
+                {
+                    bool under = showToken && play.Position == i;
+                    var lr = v.Label.rectTransform;
+                    lr.anchoredPosition = Vector2.Lerp(lr.anchoredPosition, under ? labelUnderTokenOffset : Vector2.zero, k);
+                    lr.localScale = Vector3.one * Mathf.Lerp(lr.localScale.x, under ? labelUnderTokenScale : 1f, k);
                 }
                 if (v.Icon != null && !Mathf.Approximately(v.Angle, v.TargetAngle))
                 {
@@ -248,18 +376,11 @@ namespace GridPuzzle
                 }
             }
 
-            if (flash > 0)
+            if (flash > 0 && frame != null)
             {
                 flash = Mathf.MoveTowards(flash, 0, dt * 1.5f);
-                frame.color = Color.Lerp(Palette.Frame, Palette.FinishLit, flash * 0.5f);
+                frame.color = Color.Lerp(frameColor, Palette.FinishLit, flash * 0.5f);
             }
         }
-    }
-
-    /// <summary>Forwards a pointer click on a cell to the board.</summary>
-    public class CellTap : MonoBehaviour, IPointerClickHandler
-    {
-        public System.Action OnTap;
-        public void OnPointerClick(PointerEventData e) => OnTap?.Invoke();
     }
 }

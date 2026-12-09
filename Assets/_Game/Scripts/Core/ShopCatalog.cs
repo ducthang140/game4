@@ -24,9 +24,9 @@ namespace GridPuzzle
         {
             switch (t)
             {
-                case GadgetType.Clear: return "CLEAR";
-                case GadgetType.Teleport: return "TELEPORT";
-                default: return "CLAIM";
+                case GadgetType.Clear: return "Clear";
+                case GadgetType.Teleport: return "Teleport";
+                default: return "Claim";
             }
         }
 
@@ -51,12 +51,12 @@ namespace GridPuzzle
 
         public static readonly Product[] Products =
         {
-            new Product { Id = "coins_s", Title = "HANDFUL OF COINS", PriceLabel = "$0.99", PriceUsd = 0.99m, Coins = 130 },
-            new Product { Id = "coins_m", Title = "POUCH OF COINS", PriceLabel = "$4.99", PriceUsd = 4.99m, Coins = 650 },
-            new Product { Id = "coins_l", Title = "CHEST OF COINS", PriceLabel = "$9.99", PriceUsd = 9.99m, Coins = 1310 },
-            new Product { Id = "daily_deal", Title = "DAILY DEAL", PriceLabel = "$1.99", PriceUsd = 1.99m, Coins = 140, Gadgets = Each(2), Daily = true },
-            new Product { Id = "toolkit", Title = "TOOLKIT", PriceLabel = "$4.99", PriceUsd = 4.99m, Coins = 340, Gadgets = Each(3) },
-            new Product { Id = "no_ads", Title = "REMOVE ADS", PriceLabel = "$4.99", PriceUsd = 4.99m, RemovesAds = true, OneTime = true },
+            new Product { Id = "coins_s", Title = "Handful of coins", PriceLabel = "$0.99", PriceUsd = 0.99m, Coins = 130 },
+            new Product { Id = "coins_m", Title = "Pouch of coins", PriceLabel = "$4.99", PriceUsd = 4.99m, Coins = 650 },
+            new Product { Id = "coins_l", Title = "Chest of coins", PriceLabel = "$9.99", PriceUsd = 9.99m, Coins = 1310 },
+            new Product { Id = "daily_deal", Title = "Daily deal", PriceLabel = "$1.99", PriceUsd = 1.99m, Coins = 140, Gadgets = Each(2), Daily = true },
+            new Product { Id = "toolkit", Title = "Toolkit", PriceLabel = "$4.99", PriceUsd = 4.99m, Coins = 340, Gadgets = Each(3) },
+            new Product { Id = "no_ads", Title = "Remove ads", PriceLabel = "$4.99", PriceUsd = 4.99m, RemovesAds = true, OneTime = true },
         };
 
         public static Product Find(string id)

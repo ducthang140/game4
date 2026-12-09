@@ -1,62 +1,69 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GridPuzzle
 {
-    /// <summary>Three gadget buttons in a column left of the D-pad: icon, uses left, and a lock label until unlocked.</summary>
+    /// <summary>
+    /// The three gadget buttons: icon, a badge with the uses left ("+" when empty), an accent ring while aimed,
+    /// and a lock label until unlocked. Lives on Canvas/…/GameScreen/GadgetRow.
+    /// </summary>
     public class GadgetBar : MonoBehaviour
     {
-        class Slot
+        [System.Serializable]
+        public class Slot
         {
-            public Image Bg, Icon;
-            public Text Count;
+            public GadgetType type;
+            public Button button;
+            public Image icon;
+            [Tooltip("Shown while this gadget is being aimed.")] public GameObject armedRing;
+            public Image badge;
+            public TMP_Text badgeText;
+            [Tooltip("Shown until the gadget unlocks.")] public GameObject lockRoot;
+            public TMP_Text lockText;
         }
 
-        readonly Slot[] slots = new Slot[Gadgets.Count];
+        [SerializeField] Slot[] slots = new Slot[Gadgets.Count];
+        [SerializeField, Range(0f, 1f)] float lockedAlpha = 0.45f;
+
         readonly float[] punch = new float[Gadgets.Count];
 
-        public static Sprite IconOf(GadgetType t) =>
-            t == GadgetType.Claim ? SpriteFactory.Diamond : t == GadgetType.Teleport ? SpriteFactory.Ring : SpriteFactory.Cross;
+        public static Sprite IconOf(GadgetType t) => Palette.GadgetIcon(t);
+        public static Color ColorOf(GadgetType t) => Palette.GadgetColor(t);
+        public static Color IconTint => Palette.Theme.gadgetIconTint;
 
-        public static Color ColorOf(GadgetType t) =>
-            t == GadgetType.Claim ? Palette.RewardIcon : t == GadgetType.Teleport ? Palette.Teleport(0) : Palette.IconLit;
-
-        public void Init(RectTransform safe, System.Action<GadgetType> onPress)
+        public void Bind(System.Action<GadgetType> onPress)
         {
-            var anchor = new Vector2(0f, 0f);
-            // Top to bottom: Claim (first unlock), Teleport, Clear.
-            Make(safe, GadgetType.Claim, IconOf(GadgetType.Claim), new Vector2(80, 510), anchor, onPress);
-            Make(safe, GadgetType.Teleport, IconOf(GadgetType.Teleport), new Vector2(80, 340), anchor, onPress);
-            Make(safe, GadgetType.Clear, IconOf(GadgetType.Clear), new Vector2(80, 170), anchor, onPress);
+            foreach (var s in slots)
+            {
+                var t = s.type;
+                s.button.onClick.AddListener(() => onPress(t));
+                s.icon.sprite = IconOf(t);
+            }
         }
 
-        void Make(RectTransform parent, GadgetType t, Sprite icon, Vector2 pos, Vector2 anchor, System.Action<GadgetType> onPress)
+        Slot SlotOf(GadgetType t)
         {
-            var size = new Vector2(140, 150);
-            var b = UIKit.Button("Gadget" + t, parent, size, pos, anchor, Palette.Button, () => onPress(t));
-            var s = new Slot
-            {
-                Bg = b.GetComponent<Image>(),
-                Icon = UIKit.Image("Icon", b.transform, icon, Palette.IconIdle, Vector2.one * 70, new Vector2(0, 18)),
-                Count = UIKit.Text("Count", b.transform, "", 30, Palette.Text, new Vector2(140, 44), new Vector2(0, -46)),
-            };
-            slots[(int)t] = s;
+            foreach (var s in slots) if (s.type == t) return s;
+            return null;
         }
 
         /// <summary>uses[i] / unlocked[i] are indexed by GadgetType; armed is the gadget being aimed, if any.</summary>
         public void Refresh(int[] uses, bool[] unlocked, GadgetType? armed)
         {
-            for (int i = 0; i < slots.Length; i++)
+            foreach (var s in slots)
             {
-                var s = slots[i];
-                var t = (GadgetType)i;
+                int i = (int)s.type;
                 bool usable = unlocked[i] && uses[i] > 0;
+                var c = IconTint;
+                s.icon.color = unlocked[i] ? c : new Color(c.r, c.g, c.b, lockedAlpha);
+                s.lockRoot.SetActive(!unlocked[i]);
+                if (s.lockText != null) s.lockText.text = $"Stage {Gadgets.UnlockStage(s.type)}";
+                s.badge.gameObject.SetActive(unlocked[i]);
                 // Out of uses: "+" hints that tapping opens the refill popup.
-                s.Count.text = !unlocked[i] ? $"STAGE {Gadgets.UnlockStage(t)}" : uses[i] > 0 ? $"×{uses[i]}" : "+";
-                s.Count.color = usable ? Palette.Text : unlocked[i] ? Palette.Coin : Palette.TextDim;
-                s.Count.fontSize = !unlocked[i] ? 24 : uses[i] > 0 ? 34 : 44;
-                s.Icon.color = usable ? ColorOf(t) : Palette.CellIdleEdge;
-                s.Bg.color = armed == t ? Palette.ButtonPressed : Palette.Button;
+                s.badgeText.text = usable ? uses[i].ToString() : "+";
+                s.badge.color = usable ? Palette.Badge : Palette.Good;
+                s.armedRing.SetActive(armed == s.type);
             }
         }
 
@@ -65,11 +72,13 @@ namespace GridPuzzle
 
         void Update()
         {
-            for (int i = 0; i < slots.Length; i++)
+            for (int i = 0; i < punch.Length; i++)
             {
-                if (punch[i] <= 0 || slots[i] == null) continue;
+                if (punch[i] <= 0) continue;
+                var s = SlotOf((GadgetType)i);
+                if (s == null) { punch[i] = 0; continue; }
                 punch[i] = Mathf.MoveTowards(punch[i], 0, Time.unscaledDeltaTime * 4f);
-                slots[i].Bg.rectTransform.localScale = Vector3.one * (1f + 0.15f * Mathf.Sin(punch[i] * Mathf.PI));
+                s.button.transform.localScale = Vector3.one * (1f + 0.15f * Mathf.Sin(punch[i] * Mathf.PI));
             }
         }
     }

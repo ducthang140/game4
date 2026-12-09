@@ -1,19 +1,19 @@
 using UnityEngine;
-using UnityEngine.UI;
+using TMPro;
 
 namespace GridPuzzle
 {
     /// <summary>
     /// Rewarded-ad stub. Real ads are not integrated yet: in the editor and development builds a short
-    /// "AD (TEST)" overlay plays and the reward is granted; in release builds rewarded ads are unavailable.
+    /// "Ad (test)" overlay plays and the reward is granted; in release builds rewarded ads are unavailable.
     /// Rewarded ads ignore the Remove Ads purchase, which only removes the (future) campaign interstitial.
     /// </summary>
     public class AdService : MonoBehaviour
     {
         const float TestAdSeconds = 1.5f;
         static AdService instance;
-        GameObject overlay;
-        Text countdown;
+        [Tooltip("Countdown label on the test ad overlay (this object is the overlay).")]
+        [SerializeField] TMP_Text countdown;
         System.Action<bool> pending;
         float left;
 
@@ -25,16 +25,15 @@ namespace GridPuzzle
 
         public static bool Showing => instance != null && instance.pending != null;
 
-        public void Init(Transform canvas)
+        public void Bind()
         {
             instance = this;
-            var bg = UIKit.Stretch("TestAd", canvas).gameObject.AddComponent<Image>();
-            bg.color = new Color(0, 0, 0, 0.94f);
-            bg.raycastTarget = true;
-            overlay = bg.gameObject;
-            UIKit.Text("Label", overlay.transform, "AD (TEST)", 80, Palette.Text, new Vector2(900, 120), new Vector2(0, 60));
-            countdown = UIKit.Text("Count", overlay.transform, "", 48, Palette.TextDim, new Vector2(900, 80), new Vector2(0, -50));
-            overlay.SetActive(false);
+            gameObject.SetActive(false);
+        }
+
+        void OnDestroy()
+        {
+            if (instance == this) instance = null;
         }
 
         /// <summary>Shows a rewarded ad; done(true) when the player earned the reward.</summary>
@@ -43,8 +42,8 @@ namespace GridPuzzle
             if (!RewardedAvailable || Showing) { done?.Invoke(false); return; }
             instance.pending = done ?? (_ => { });
             instance.left = TestAdSeconds;
-            instance.overlay.SetActive(true);
-            instance.overlay.transform.SetAsLastSibling();
+            instance.gameObject.SetActive(true);
+            instance.transform.SetAsLastSibling();
         }
 
         // TODO(ads): campaign interstitial on advancing to the next stage, skipped when Wallet.NoAds.
@@ -55,7 +54,7 @@ namespace GridPuzzle
             left -= Time.unscaledDeltaTime;
             countdown.text = $"{Mathf.CeilToInt(Mathf.Max(0, left))}";
             if (left > 0) return;
-            overlay.SetActive(false);
+            gameObject.SetActive(false);
             var cb = pending;
             pending = null;
             cb(true);

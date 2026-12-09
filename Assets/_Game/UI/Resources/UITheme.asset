@@ -1,0 +1,116 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ebfa7edea41cddc468724071dfdb56d1, type: 3}
+  m_Name: UITheme
+  m_EditorClassIdentifier: GridPuzzle.Runtime::GridPuzzle.UITheme
+  page: {r: 0.972549, g: 0.9490196, b: 0.93333334, a: 1}
+  card: {r: 1, g: 1, b: 1, a: 1}
+  cardEdge: {r: 0.91764706, g: 0.85882354, b: 0.83137256, a: 1}
+  text: {r: 0.5411765, g: 0.3529412, b: 0.32156864, a: 1}
+  textDim: {r: 0.7254902, g: 0.59607846, b: 0.56078434, a: 1}
+  accent: {r: 0.9607843, g: 0.6313726, b: 0.29411766, a: 1}
+  accentText: {r: 1, g: 1, b: 1, a: 1}
+  badge: {r: 0.8980392, g: 0.28235295, b: 0.23921569, a: 1}
+  good: {r: 0.3647059, g: 0.73333335, b: 0.3882353, a: 1}
+  button: {r: 1, g: 1, b: 1, a: 1}
+  dim: {r: 0.97, g: 0.94, b: 0.92, a: 0.86}
+  overlay: {r: 0.27, g: 0.17, b: 0.14, a: 0.55}
+  cellIdle: {r: 0.94509804, g: 0.9254902, b: 0.90588236, a: 1}
+  cellIdleEdge: {r: 0.9137255, g: 0.85882354, b: 0.83137256, a: 1}
+  cellLit: {r: 0.6627451, g: 0.49411765, b: 0.43137255, a: 1}
+  cellLitEdge: {r: 0.47058824, g: 0.6784314, b: 0.8862745, a: 1}
+  wall: {r: 0.7764706, g: 0.6745098, b: 0.64705884, a: 1}
+  wallEdge: {r: 0.84705883, g: 0.7647059, b: 0.7411765, a: 1}
+  wallIcon: {r: 0.6392157, g: 0.52156866, b: 0.49411765, a: 1}
+  rewardIdle: {r: 0.9882353, g: 0.90588236, b: 0.8235294, a: 1}
+  rewardLit: {r: 0.9647059, g: 0.69803923, b: 0.41960785, a: 1}
+  rewardIcon: {r: 0.9098039, g: 0.5372549, b: 0.22745098, a: 1}
+  coin: {r: 0.96862745, g: 0.7176471, b: 0.19215687, a: 1}
+  start: {r: 0.60784316, g: 0.84705883, b: 0.6431373, a: 1}
+  finishIdle: {r: 0.7764706, g: 0.92156863, b: 0.7882353, a: 1}
+  finishLit: {r: 0.42352942, g: 0.78039217, b: 0.47843137, a: 1}
+  iconIdle: {r: 0.64705884, g: 0.49411765, b: 0.4627451, a: 1}
+  iconLit: {r: 1, g: 1, b: 1, a: 1}
+  token: {r: 1, g: 1, b: 1, a: 1}
+  tokenRing: {r: 0.9607843, g: 0.6313726, b: 0.29411766, a: 1}
+  trailArrow: {r: 0.43137255, g: 0.2901961, b: 0.24313726, a: 1}
+  emptyMark: {r: 0.8745098, g: 0.8039216, b: 0.77254903, a: 1}
+  target: {r: 0.9607843, g: 0.6313726, b: 0.29411766, a: 1}
+  untargetableDim: {r: 0.97, g: 0.95, b: 0.93, a: 0.45}
+  trackFuture: {r: 0.9529412, g: 0.9137255, b: 0.89411765, a: 1}
+  trackFutureText: {r: 0.76862746, g: 0.65882355, b: 0.627451, a: 1}
+  trackPassed: {r: 0.9843137, g: 0.8509804, b: 0.6901961, a: 1}
+  trackPassedText: {r: 0.70980394, g: 0.44313726, b: 0.22745098, a: 1}
+  trackCurrent: {r: 0.3647059, g: 0.73333335, b: 0.3882353, a: 1}
+  trackCurrentText: {r: 1, g: 1, b: 1, a: 1}
+  dayRewardDay4: {r: 0.95686275, g: 0.5411765, b: 0.49411765, a: 1}
+  dayRewardDay7: {r: 0.9098039, g: 0.63529414, b: 0.22745098, a: 1}
+  teleport:
+  - {r: 0.89411765, g: 0.4627451, b: 0.6039216, a: 1}
+  - {r: 0.65882355, g: 0.54509807, b: 0.85490197, a: 1}
+  - {r: 0.4627451, g: 0.7137255, b: 0.89411765, a: 1}
+  - {r: 0.4627451, g: 0.89411765, b: 0.57254905, a: 1}
+  emptyTile:
+    unlit: {fileID: 21300000, guid: c095f1637b524424e8216b3e66bd7dcc, type: 3}
+    lit: {fileID: 21300000, guid: db5e7edabab95e14eaaae8abe10c023d, type: 3}
+  wallTile:
+    unlit: {fileID: 21300000, guid: 279a7371e2d4f1a44a508432875a35f5, type: 3}
+    lit: {fileID: 21300000, guid: 6030af3b3c821b14fb2d5b969d255974, type: 3}
+  rewardTile:
+    unlit: {fileID: 21300000, guid: 9af0a7ba4fa6f6a4fa7f6867b05357b4, type: 3}
+    lit: {fileID: 21300000, guid: 890d26a88237f444c8d11d9610fadba3, type: 3}
+  rotatorTile:
+    unlit: {fileID: 21300000, guid: 92bbd682f6a7f974eb8fc36e7cfc8802, type: 3}
+    lit: {fileID: 21300000, guid: c448edc92cc742a43a324eb9457fbfa1, type: 3}
+  pipeStraightTile:
+    unlit: {fileID: 21300000, guid: 5e52c3d3759736b469a261012bee8283, type: 3}
+    lit: {fileID: 21300000, guid: e2d756fa8806af847904db042b1fee81, type: 3}
+  pipeCornerTile:
+    unlit: {fileID: 21300000, guid: eac4e95d2cc413242817f6a5e82fd8be, type: 3}
+    lit: {fileID: 21300000, guid: 3e583bfbea5edbe408013f8d2fdb679e, type: 3}
+  teleportTiles:
+  - unlit: {fileID: 21300000, guid: bbbeb06ed9c724c48a6e442325cb9886, type: 3}
+    lit: {fileID: 21300000, guid: 49f042f31f4fef64d8890ea8bda9c2cc, type: 3}
+  - unlit: {fileID: 21300000, guid: 3c611a06c6202484091b9f827016b02c, type: 3}
+    lit: {fileID: 21300000, guid: ffb3a1866f49a2d4c9ddeeffb1700737, type: 3}
+  - unlit: {fileID: 21300000, guid: 68f01707d483a6a4a8a57b96746333bb, type: 3}
+    lit: {fileID: 21300000, guid: ba9ca0ed2d291304583f846face8c6a1, type: 3}
+  - unlit: {fileID: 21300000, guid: 639658680a5ce994ba5a408f0a2c4bc7, type: 3}
+    lit: {fileID: 21300000, guid: aad80f9e869a23542b4310d41e644dfd, type: 3}
+  plainTile: {fileID: 21300000, guid: f1d91a8ec2dd13040ba5c0820fb5bded, type: 3}
+  pipeTileRotation: 90
+  startTile: {r: 0.6627451, g: 0.49411765, b: 0.43137255, a: 1}
+  startText: {r: 1, g: 0.9647059, b: 0.9372549, a: 1}
+  finishTile: {r: 0.6156863, g: 0.7490196, b: 0.5568628, a: 1}
+  finishText: {r: 1, g: 1, b: 1, a: 1}
+  finishLitTile: {r: 0.43529412, g: 0.6392157, b: 0.36862746, a: 1}
+  finishLitText: {r: 1, g: 1, b: 1, a: 1}
+  cellShape: {fileID: 21300000, guid: badd77af96f509143a5a6e146f894e02, type: 3}
+  wallIconSprite: {fileID: 21300000, guid: fb333cc84c8a7d649912b7ce6ae2a73f, type: 3}
+  rewardIconSprite: {fileID: 21300000, guid: 7fbb17837a9d2ae49b950403c7840172, type: 3}
+  emptyIcon: {fileID: 21300000, guid: 2a2a53f8f6a898c4b957fa5316882911, type: 3}
+  rotatorIcon: {fileID: 21300000, guid: d5ba181f41d0ce340a47540a0ec308a9, type: 3}
+  teleportIcon: {fileID: 21300000, guid: 6b6f42adab2f8c44682975cdbd07151d, type: 3}
+  finishIcon: {fileID: 21300000, guid: c0bc7af038b2a6a4b854549b888124b1, type: 3}
+  pipeStraight: {fileID: 21300000, guid: 761cdbed60d384345b19e451b22042a2, type: 3}
+  pipeCorner: {fileID: 21300000, guid: 6c087877a1bd62445864f0f3d96860e8, type: 3}
+  coinIcon: {fileID: 21300000, guid: 0a8e61d15e05232459834c4e2b7db939, type: 3}
+  noAdsIcon: {fileID: 21300000, guid: 1124fe64860a80346957f1cd469f25a9, type: 3}
+  gadgetIcons:
+  - {fileID: 21300000, guid: c095f1637b524424e8216b3e66bd7dcc, type: 3}
+  - {fileID: 21300000, guid: bbbeb06ed9c724c48a6e442325cb9886, type: 3}
+  - {fileID: 21300000, guid: 9af0a7ba4fa6f6a4fa7f6867b05357b4, type: 3}
+  gadgetIconTint: {r: 1, g: 1, b: 1, a: 1}
+  gadgetColors:
+  - {r: 0.64705884, g: 0.49411765, b: 0.4627451, a: 1}
+  - {r: 0.89411765, g: 0.4627451, b: 0.6039216, a: 1}
+  - {r: 0.9098039, g: 0.5372549, b: 0.22745098, a: 1}

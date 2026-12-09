@@ -1,14 +1,12 @@
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
-using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace GridPuzzle
 {
     /// <summary>
-    /// The single owner of run state: Menu → Playing → Cleared → next stage. Builds its UI at startup,
-    /// so the scene only needs a camera and this component.
+    /// The single owner of run state: Menu → Playing → Cleared → next stage. The UI lives in the scene
+    /// (Canvas/…); this component only wires the views it references to the game logic.
     /// Two modes: the campaign, and the daily stage (unlocked after clearing stage 20; clearing it continues into the campaign).
     /// </summary>
     public class GameController : MonoBehaviour
@@ -45,15 +43,20 @@ namespace GridPuzzle
         public event System.Action<RunState> StateChanged;
         public event System.Action StageLoaded;
 
-        BoardView board;
-        HudView hud;
-        ControlsView controls;
-        MenuView menu;
-        GadgetBar gadgets;
-        Image gadgetCatcher;
-        RefillPopup refill;
-        StoreView store;
-        PurchasePopup purchasePopup;
+        [Header("UI (scene references)")]
+        [SerializeField] BoardView board;
+        [SerializeField] HudView hud;
+        [SerializeField] ControlsView controls;
+        [SerializeField] MenuView menu;
+        [SerializeField] GadgetBar gadgets;
+        [Tooltip("Full-screen invisible catcher shown while a gadget is aimed: a tap on it cancels.")]
+        [SerializeField] Image gadgetCatcher;
+        [SerializeField] RefillPopup refill;
+        [SerializeField] StoreView store;
+        [SerializeField] PurchasePopup purchasePopup;
+        [SerializeField] AdService ads;
+        [Tooltip("Where the test-only stage picker is built (editor and development builds).")]
+        [SerializeField] RectTransform debugParent;
         /// <summary>Coins paid for the last clear, and the perfect streak before it (for the clear card).</summary>
         Economy.Payout lastPay;
         int lastPrevStreak;
@@ -91,67 +94,30 @@ namespace GridPuzzle
 
         void BuildUI()
         {
-            var cam = Camera.main;
-            if (cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Palette.Page; }
-
-            if (FindAnyObjectByType<EventSystem>() == null)
-                new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
-
-            var canvasGo = new GameObject("Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasGo.transform.SetParent(transform, false);
-            var canvas = canvasGo.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            var scaler = canvasGo.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1080, 1920);
-            scaler.matchWidthOrHeight = 0.5f;
-
-            var bg = UIKit.Stretch("Background", canvasGo.transform).gameObject.AddComponent<Image>();
-            bg.color = Palette.Page;
-            bg.raycastTarget = false;
-
-            var safe = UIKit.Stretch("SafeArea", canvasGo.transform);
-            safe.gameObject.AddComponent<SafeArea>();
-
-            board = gameObject.AddComponent<BoardView>();
-            board.Init(safe, new Vector2(0, 150));
-
-            hud = gameObject.AddComponent<HudView>();
-            hud.Init(safe, Restart, NextStage, ShowMenu, OpenStore);
-
-            controls = gameObject.AddComponent<ControlsView>();
-            controls.Init(safe, d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
-
-            gadgets = gameObject.AddComponent<GadgetBar>();
-            gadgets.Init(safe, PressGadget);
+            hud.Bind(Restart, NextStage, ShowMenu, OpenStore);
+            controls.Bind(d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
+            gadgets.Bind(PressGadget);
             RefreshGadgets();
 
-            // While a gadget is aimed, this sits over everything but the board: a tap on it cancels.
-            var catcher = UIKit.Stretch("GadgetCancel", safe);
-            gadgetCatcher = catcher.gameObject.AddComponent<Image>();
-            gadgetCatcher.color = Color.clear;
+            // While a gadget is aimed, the catcher sits over everything but the board: a tap on it cancels.
+            var catcherTap = gadgetCatcher.GetComponent<CellTap>();
+            if (catcherTap == null) catcherTap = gadgetCatcher.gameObject.AddComponent<CellTap>();
+            catcherTap.OnTap = CancelGadget;
             gadgetCatcher.raycastTarget = true;
-            catcher.gameObject.AddComponent<CellTap>().OnTap = CancelGadget;
-            catcher.gameObject.SetActive(false);
+            gadgetCatcher.gameObject.SetActive(false);
             board.CellTapped += TapCell;
             Wallet.Changed += RefreshGadgets;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // Testing only: stage select. Compiled out of release builds.
-            gameObject.AddComponent<DebugStagePicker>().Init(safe, this);
+            if (debugParent != null) gameObject.AddComponent<DebugStagePicker>().Init(debugParent, this);
 #endif
 
-            menu = gameObject.AddComponent<MenuView>();
-            menu.Init(canvasGo.transform, this);
-
-            // Overlays above the menu; each moves itself to the top when shown.
-            refill = gameObject.AddComponent<RefillPopup>();
-            refill.Init(canvasGo.transform, OpenStore, t => gadgets.Punch(t));
-            store = gameObject.AddComponent<StoreView>();
-            purchasePopup = gameObject.AddComponent<PurchasePopup>();
-            store.Init(canvasGo.transform, p => purchasePopup.Show(p));
-            purchasePopup.Init(canvasGo.transform);
-            gameObject.AddComponent<AdService>().Init(canvasGo.transform);
+            menu.Bind(this);
+            refill.Bind(OpenStore, t => gadgets.Punch(t));
+            store.Bind(p => purchasePopup.Show(p));
+            purchasePopup.Bind();
+            ads.Bind();
         }
 
         void OnDestroy() => Wallet.Changed -= RefreshGadgets;

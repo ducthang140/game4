@@ -1,100 +1,102 @@
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace GridPuzzle
 {
-    /// <summary>Stage title, reward counter, restart button and the Stage Clear panel.</summary>
+    /// <summary>Game screen header (stage, rewards, coins, menu/restart buttons, hint) and the stage clear overlay.</summary>
     public class HudView : MonoBehaviour
     {
-        Text stageText, rewardText, clearRewards, hintText, coinText, clearCoins, clearMath;
-        Image[] streakPips;
-        GameObject clearPanel;
-        RectTransform clearCard;
+        [System.Serializable]
+        public struct MultiplierSegment
+        {
+            public Image image;
+            public TMP_Text label;
+        }
+
+        [System.Serializable]
+        public struct Hint
+        {
+            [Tooltip("Campaign stage index (0 = stage 1).")] public int stageIndex;
+            [TextArea] public string text;
+        }
+
+        [Header("Header")]
+        [SerializeField] TMP_Text stageLabel;
+        [SerializeField] TMP_Text stageValue;
+        [SerializeField] TMP_Text rewardText;
+        [SerializeField] TMP_Text coinText;
+        [SerializeField] Button menuButton;
+        [SerializeField] Button restartButton;
+        [SerializeField] Button coinsButton;
+        [SerializeField] string stageWord = "Stage";
+        [SerializeField] string dailyWord = "Daily";
+
+        [Header("Hint strip")]
+        [SerializeField] GameObject hintRoot;
+        [SerializeField] TMP_Text hintText;
+        [Tooltip("A one-line tip on the first stages of each teaching band.")]
+        [SerializeField] Hint[] hints =
+        {
+            new Hint { stageIndex = 0, text = "Collect all rewards, then reach the goal" },
+            new Hint { stageIndex = 1, text = "Pipes: enter one end, leave by the other" },
+            new Hint { stageIndex = 3, text = "Stuck? The gem gadget claims any reward" },
+            new Hint { stageIndex = 5, text = "Rotators turn every unused pipe 90°" },
+            new Hint { stageIndex = 10, text = "Teleports link pads of the same colour" },
+            new Hint { stageIndex = 11, text = "New gadget: place your own pair of pads" },
+            new Hint { stageIndex = 15, text = "Teleports and pipes together" },
+            new Hint { stageIndex = 20, text = "New gadget: clear any cell but rewards and goals" },
+        };
+
+        [Header("Stage clear overlay")]
+        [SerializeField] GameObject clearPanel;
+        [SerializeField] RectTransform clearCard;
+        [SerializeField] TMP_Text clearRewards;
+        [SerializeField] TMP_Text clearCoins;
+        [SerializeField] TMP_Text clearMath;
+        [Tooltip("×1 … ×5 chevrons for the perfect-clear multiplier, left to right.")]
+        [SerializeField] MultiplierSegment[] multiplierTrack;
+        [SerializeField, Range(1f, 1.3f)] float currentSegmentScale = 1.12f;
+        [SerializeField] Button nextButton;
+
         float clearAnim;
 
-        public void Init(RectTransform safe, System.Action onRestart, System.Action onNext, System.Action onMenu, System.Action onStore)
+        public void Bind(System.Action onRestart, System.Action onNext, System.Action onMenu, System.Action onStore)
         {
-            var top = new Vector2(0.5f, 1f);
-            stageText = UIKit.Text("Stage", safe, "STAGE 1", 64, Palette.Text, new Vector2(500, 90), new Vector2(310, -110), new Vector2(0f, 1f), TextAnchor.MiddleLeft);
-            stageText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-
-            var pill = UIKit.Image("Rewards", safe, SpriteFactory.Panel, Palette.Frame, new Vector2(260, 96), new Vector2(-190, -110), new Vector2(1f, 1f));
-            UIKit.Image("Icon", pill.transform, SpriteFactory.Diamond, Palette.RewardLit, new Vector2(58, 58), new Vector2(-80, 0));
-            rewardText = UIKit.Text("Count", pill.transform, "0 / 0", 46, Palette.Text, new Vector2(160, 80), new Vector2(30, 0));
-
-            var restart = UIKit.Button("Restart", safe, new Vector2(220, 84), new Vector2(0, -220), top, Palette.Button, onRestart);
-            UIKit.Text("Label", restart.transform, "RESTART", 34, Palette.TextDim, new Vector2(220, 84));
-
-            var menu = UIKit.Button("Menu", safe, new Vector2(180, 84), new Vector2(-270, -220), top, Palette.Button, onMenu);
-            UIKit.Text("Label", menu.transform, "MENU", 34, Palette.TextDim, new Vector2(180, 84));
-
-            var coins = UIKit.Button("Coins", safe, new Vector2(220, 84), new Vector2(270, -220), top, Palette.Button, onStore);
-            UIKit.Image("Coin", coins.transform, SpriteFactory.Coin, Palette.Coin, new Vector2(48, 48), new Vector2(-70, 0));
-            coinText = UIKit.Text("Count", coins.transform, "0", 36, Palette.Text, new Vector2(140, 84), new Vector2(25, 0));
+            restartButton.onClick.AddListener(() => onRestart());
+            nextButton.onClick.AddListener(() => onNext());
+            menuButton.onClick.AddListener(() => onMenu());
+            coinsButton.onClick.AddListener(() => onStore());
             Wallet.Changed += RefreshCoins;
             RefreshCoins();
-
-            hintText = UIKit.Text("Hint", safe, "Collect all rewards, then reach the goal", 34, Palette.TextDim, new Vector2(1000, 60), new Vector2(0, -300), top, TextAnchor.MiddleCenter, false);
-
-            // Stage clear overlay
-            var overlay = UIKit.Image("ClearPanel", safe.parent, null, Palette.Overlay, Vector2.zero);
-            var ort = overlay.rectTransform;
-            ort.anchorMin = Vector2.zero; ort.anchorMax = Vector2.one; ort.offsetMin = ort.offsetMax = Vector2.zero;
-            overlay.raycastTarget = true; // swallow taps on the board while cleared
-            clearPanel = overlay.gameObject;
-
-            var card = UIKit.Image("Card", ort, SpriteFactory.Panel, Palette.Frame, new Vector2(780, 700), new Vector2(0, 80));
-            card.gameObject.AddComponent<Outline>().effectColor = Palette.FinishLit;
-            clearCard = card.rectTransform;
-            UIKit.Text("Title", clearCard, "STAGE CLEAR!", 84, Palette.FinishLit, new Vector2(760, 120), new Vector2(0, 240));
-            UIKit.Image("Icon", clearCard, SpriteFactory.Diamond, Palette.RewardLit, new Vector2(70, 70), new Vector2(-110, 125));
-            clearRewards = UIKit.Text("Rewards", clearCard, "0 / 0", 56, Palette.Text, new Vector2(300, 90), new Vector2(60, 125));
-
-            // Coins earned, the multiplier maths, and the perfect-clear streak.
-            UIKit.Image("Coin", clearCard, SpriteFactory.Coin, Palette.Coin, new Vector2(70, 70), new Vector2(-110, 30));
-            clearCoins = UIKit.Text("Coins", clearCard, "+0", 64, Palette.Coin, new Vector2(300, 90), new Vector2(60, 30));
-            clearMath = UIKit.Text("Math", clearCard, "", 34, Palette.TextDim, new Vector2(700, 50), new Vector2(0, -35));
-            streakPips = new Image[Economy.MaxMultiplier];
-            for (int i = 0; i < streakPips.Length; i++)
-                streakPips[i] = UIKit.Image("Pip" + i, clearCard, SpriteFactory.Diamond, Palette.RewardIdle, new Vector2(40, 40), new Vector2((i - 2) * 56, -90));
-
-            var next = UIKit.Button("Next", clearCard, new Vector2(420, 130), new Vector2(0, -240), new Vector2(0.5f, 0.5f), Palette.ButtonPressed, onNext);
-            UIKit.Text("Label", next.transform, "NEXT STAGE", 52, Color.white, new Vector2(420, 130));
             clearPanel.SetActive(false);
         }
 
         public void SetStage(int index, int total)
         {
-            stageText.text = $"STAGE {index + 1}";
+            stageLabel.text = stageWord;
+            stageValue.text = (index + 1).ToString();
             string hint = HintFor(index);
-            hintText.gameObject.SetActive(hint != null);
+            hintRoot.SetActive(hint != null);
             if (hint != null) hintText.text = hint;
         }
 
         public void SetDaily(System.DateTime date)
         {
-            stageText.text = $"DAILY · {MenuView.ShortDate(date)}";
-            hintText.gameObject.SetActive(false);
+            stageLabel.text = dailyWord;
+            stageValue.text = MenuView.ShortDate(date);
+            hintRoot.SetActive(false);
         }
 
-        /// <summary>A one-line tip on the first stages of each teaching band.</summary>
-        static string HintFor(int index)
+        string HintFor(int index)
         {
-            switch (index)
-            {
-                case 0: return "Collect all rewards, then reach the goal";
-                case 1: return "Pipes: enter one end, leave by the other";
-                case 5: return "Rotators turn every unused pipe 90°";
-                case 3: return "Stuck? The diamond gadget claims any reward";
-                case 10: return "Teleports link pads of the same colour";
-                case 11: return "New gadget: place your own pair of pads";
-                case 15: return "Teleports and pipes together";
-                case 20: return "New gadget: clear any cell but rewards and goals";
-                default: return null;
-            }
+            if (hints == null) return null;
+            foreach (var h in hints)
+                if (h.stageIndex == index && !string.IsNullOrEmpty(h.text)) return h.text;
+            return null;
         }
 
-        public void SetRewards(int got, int total) => rewardText.text = $"{got} / {total}";
+        public void SetRewards(int got, int total) => rewardText.text = $"{got}/{total}";
 
         public bool ClearShown => clearPanel.activeSelf;
 
@@ -110,21 +112,27 @@ namespace GridPuzzle
         {
             clearPanel.SetActive(show);
             if (!show) return;
-            clearRewards.text = $"{got} / {total}";
+            clearRewards.text = $"{got}/{total}";
             clearRewards.color = got == total ? Palette.RewardIcon : Palette.Text;
 
             clearCoins.text = $"+{pay.Coins}";
-            if (pay.Perfect && pay.Multiplier > 1) { clearMath.text = $"{got} × {pay.Multiplier}  ·  PERFECT STREAK"; clearMath.color = Palette.Coin; }
-            else if (pay.Perfect) { clearMath.text = "PERFECT!  Keep it up for a multiplier"; clearMath.color = Palette.TextDim; }
-            else if (prevStreak > 0) { clearMath.text = "STREAK LOST"; clearMath.color = Palette.TextDim; }
+            if (pay.Perfect && pay.Multiplier > 1) { clearMath.text = $"{got} × {pay.Multiplier}  ·  Perfect streak"; clearMath.color = Palette.Accent; }
+            else if (pay.Perfect) { clearMath.text = "Perfect! Keep it up for a multiplier"; clearMath.color = Palette.TextDim; }
+            else if (prevStreak > 0) { clearMath.text = "Streak lost"; clearMath.color = Palette.TextDim; }
             else { clearMath.text = "Collect every reward to start a streak"; clearMath.color = Palette.TextDim; }
 
-            var dim = new Color(Palette.RewardIdle.r, Palette.RewardIdle.g, Palette.RewardIdle.b, 0.35f);
-            int lit = Mathf.Min(pay.NewStreak, Economy.MaxMultiplier);
-            for (int i = 0; i < streakPips.Length; i++)
+            // Passed multipliers pale, the one just earned highlighted, the rest neutral; none after a broken streak.
+            var t = Palette.Theme;
+            int current = pay.Perfect ? Mathf.Min(pay.NewStreak, Economy.MaxMultiplier) : 0;
+            for (int i = 0; i < multiplierTrack.Length; i++)
             {
-                streakPips[i].color = i < lit ? Palette.Coin : dim;
-                streakPips[i].rectTransform.localScale = Vector3.one * (i < lit ? 1.15f : 1f);
+                var seg = multiplierTrack[i];
+                int m = i + 1;
+                bool isCurrent = m == current, passed = m < current;
+                seg.image.color = isCurrent ? t.trackCurrent : passed ? t.trackPassed : t.trackFuture;
+                seg.label.color = isCurrent ? t.trackCurrentText : passed ? t.trackPassedText : t.trackFutureText;
+                seg.image.rectTransform.localScale = Vector3.one * (isCurrent ? currentSegmentScale : 1f);
+                if (isCurrent) seg.image.transform.SetAsLastSibling();
             }
             clearAnim = 1f;
         }
