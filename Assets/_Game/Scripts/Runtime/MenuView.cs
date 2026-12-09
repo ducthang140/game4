@@ -6,7 +6,7 @@ namespace GridPuzzle
 {
     /// <summary>
     /// Main menu: Play (shows the current stage) and Daily stage (locked until stage 20 is cleared;
-    /// shows the date and the consecutive-day streak as 7 pips; disabled once today's daily is cleared).
+    /// shows the consecutive-day streak as 7 day tiles; disabled once today's daily is cleared).
     /// Lives on Canvas/MenuScreen; the object is shown and hidden as a whole.
     /// </summary>
     public class MenuView : MonoBehaviour
@@ -103,20 +103,11 @@ namespace GridPuzzle
                 }
             }
 
-            var today = GameController.Today;
+            // The sub line only explains the lock; once unlocked the day track takes its place.
+            dailySub.gameObject.SetActive(!unlocked);
             if (!unlocked)
             {
                 dailySub.text = $"Clear stage {GameController.DailyUnlockStage} to unlock";
-                dailySub.color = Palette.TextDim;
-            }
-            else if (done)
-            {
-                dailySub.text = $"{ShortDate(today)}  ·  Done";
-                dailySub.color = Palette.Good;
-            }
-            else
-            {
-                dailySub.text = ShortDate(today);
                 dailySub.color = Palette.TextDim;
             }
         }
