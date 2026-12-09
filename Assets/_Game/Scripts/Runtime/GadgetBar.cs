@@ -13,14 +13,21 @@ namespace GridPuzzle
         }
 
         readonly Slot[] slots = new Slot[Gadgets.Count];
+        readonly float[] punch = new float[Gadgets.Count];
+
+        public static Sprite IconOf(GadgetType t) =>
+            t == GadgetType.Claim ? SpriteFactory.Diamond : t == GadgetType.Teleport ? SpriteFactory.Ring : SpriteFactory.Cross;
+
+        public static Color ColorOf(GadgetType t) =>
+            t == GadgetType.Claim ? Palette.RewardIcon : t == GadgetType.Teleport ? Palette.Teleport(0) : Palette.IconLit;
 
         public void Init(RectTransform safe, System.Action<GadgetType> onPress)
         {
             var anchor = new Vector2(0f, 0f);
             // Top to bottom: Claim (first unlock), Teleport, Clear.
-            Make(safe, GadgetType.Claim, SpriteFactory.Diamond, new Vector2(80, 510), anchor, onPress);
-            Make(safe, GadgetType.Teleport, SpriteFactory.Ring, new Vector2(80, 340), anchor, onPress);
-            Make(safe, GadgetType.Clear, SpriteFactory.Cross, new Vector2(80, 170), anchor, onPress);
+            Make(safe, GadgetType.Claim, IconOf(GadgetType.Claim), new Vector2(80, 510), anchor, onPress);
+            Make(safe, GadgetType.Teleport, IconOf(GadgetType.Teleport), new Vector2(80, 340), anchor, onPress);
+            Make(safe, GadgetType.Clear, IconOf(GadgetType.Clear), new Vector2(80, 170), anchor, onPress);
         }
 
         void Make(RectTransform parent, GadgetType t, Sprite icon, Vector2 pos, Vector2 anchor, System.Action<GadgetType> onPress)
@@ -44,12 +51,25 @@ namespace GridPuzzle
                 var s = slots[i];
                 var t = (GadgetType)i;
                 bool usable = unlocked[i] && uses[i] > 0;
-                s.Count.text = unlocked[i] ? $"×{uses[i]}" : $"STAGE {Gadgets.UnlockStage(t)}";
-                s.Count.color = usable ? Palette.Text : Palette.TextDim;
-                s.Count.fontSize = unlocked[i] ? 34 : 24;
-                s.Icon.color = !usable ? Palette.CellIdleEdge : t == GadgetType.Claim ? Palette.RewardIcon
-                    : t == GadgetType.Teleport ? Palette.Teleport(0) : Palette.IconLit;
+                // Out of uses: "+" hints that tapping opens the refill popup.
+                s.Count.text = !unlocked[i] ? $"STAGE {Gadgets.UnlockStage(t)}" : uses[i] > 0 ? $"×{uses[i]}" : "+";
+                s.Count.color = usable ? Palette.Text : unlocked[i] ? Palette.Coin : Palette.TextDim;
+                s.Count.fontSize = !unlocked[i] ? 24 : uses[i] > 0 ? 34 : 44;
+                s.Icon.color = usable ? ColorOf(t) : Palette.CellIdleEdge;
                 s.Bg.color = armed == t ? Palette.ButtonPressed : Palette.Button;
+            }
+        }
+
+        /// <summary>A short bounce on a gadget button (e.g. after a refill).</summary>
+        public void Punch(GadgetType t) => punch[(int)t] = 1f;
+
+        void Update()
+        {
+            for (int i = 0; i < slots.Length; i++)
+            {
+                if (punch[i] <= 0 || slots[i] == null) continue;
+                punch[i] = Mathf.MoveTowards(punch[i], 0, Time.unscaledDeltaTime * 4f);
+                slots[i].Bg.rectTransform.localScale = Vector3.one * (1f + 0.15f * Mathf.Sin(punch[i] * Mathf.PI));
             }
         }
     }

@@ -25,6 +25,8 @@ namespace GridPuzzle
         /// <summary>Up + Right corner = Corner pipe at orientation 0.</summary>
         public static Sprite PipeCorner => Get("pipeC", p => Mathf.Min(Seg(p, new Vector2(0, 80), Vector2.zero), Seg(p, Vector2.zero, new Vector2(80, 0))) - 13);
         public static Sprite Diamond => Get("diamond", p => { float m = (Mathf.Abs(p.x) + Mathf.Abs(p.y)) * 0.7071f; return Mathf.Min(Mathf.Abs(m - 36) - 6, m - 17); });
+        /// <summary>Coin: a ring around a filled centre.</summary>
+        public static Sprite Coin => Get("coin", p => Mathf.Min(Mathf.Abs(p.magnitude - 50) - 8, p.magnitude - 32));
         public static Sprite Target => Get("target", p => Mathf.Min(Mathf.Abs(p.magnitude - 38) - 7, p.magnitude - 15));
         /// <summary>Triangle pointing up.</summary>
         public static Sprite Triangle => Get("tri", p => Tri(p, new Vector2(0, 46), new Vector2(-46, -34), new Vector2(46, -34)) - 4);

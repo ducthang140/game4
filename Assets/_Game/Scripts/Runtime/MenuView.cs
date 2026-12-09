@@ -18,6 +18,7 @@ namespace GridPuzzle
         Button daily;
         Image dailyImage;
         Image[] pips;
+        Text coins;
 
         public static string ShortDate(System.DateTime d) => $"{d.Day} {Months[d.Month - 1]}";
 
@@ -44,6 +45,17 @@ namespace GridPuzzle
             dailyImage = daily.GetComponent<Image>();
             dailyLabel = UIKit.Text("Label", daily.transform, "DAILY STAGE", 68, Palette.Text, new Vector2(740, 100), new Vector2(0, 62));
             dailySub = UIKit.Text("Sub", daily.transform, "", 40, Palette.TextDim, new Vector2(740, 64), new Vector2(0, -8));
+            // Shop
+            var shop = UIKit.Button("Shop", safe, new Vector2(760, 150), new Vector2(0, -470), new Vector2(0.5f, 0.5f), Palette.Button, game.OpenStore);
+            UIKit.Image("Coin", shop.transform, SpriteFactory.Coin, Palette.Coin, new Vector2(64, 64), new Vector2(-150, 0));
+            UIKit.Text("Label", shop.transform, "SHOP", 64, Palette.Text, new Vector2(300, 100), new Vector2(30, 0));
+
+            // Coin balance
+            var pill = UIKit.Image("Coins", safe, SpriteFactory.Panel, Palette.Frame, new Vector2(260, 96), new Vector2(-170, -110), new Vector2(1f, 1f));
+            UIKit.Image("Coin", pill.transform, SpriteFactory.Coin, Palette.Coin, new Vector2(54, 54), new Vector2(-82, 0));
+            coins = UIKit.Text("Count", pill.transform, "0", 44, Palette.Text, new Vector2(170, 80), new Vector2(30, 0));
+            Wallet.Changed += RefreshCoins;
+
             pips = new Image[7];
             for (int i = 0; i < 7; i++)
                 pips[i] = UIKit.Image("Pip" + i, daily.transform, SpriteFactory.Diamond, Palette.RewardIdle, new Vector2(46, 46), new Vector2((i - 3) * 62, -82));
@@ -61,9 +73,17 @@ namespace GridPuzzle
 
         public bool Visible => root.activeSelf;
 
+        void OnDestroy() => Wallet.Changed -= RefreshCoins;
+
+        void RefreshCoins()
+        {
+            if (coins != null) coins.text = Wallet.Coins.ToString();
+        }
+
         void Refresh()
         {
             campaignSub.text = $"STAGE {game.CampaignIndex + 1}";
+            RefreshCoins();
 
             bool unlocked = game.DailyUnlocked, done = game.DailyDoneToday;
             bool playable = unlocked && !done;

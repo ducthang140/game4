@@ -22,7 +22,6 @@ namespace GridPuzzle
         public const string DailyStreakKey = "gridpuzzle.daily.streak"; // consecutive dailies cleared, 1..7
         public const int DailyUnlockStage = 20;
         public const string EditorAutoStartKey = "gridpuzzle.editor.autostart";
-        public const string GadgetUsesKey = "gridpuzzle.gadget.uses.";       // + GadgetType index
         public const string GadgetGrantedKey = "gridpuzzle.gadget.granted."; // + GadgetType index
 
         [SerializeField] StageLibrary library;
@@ -52,6 +51,12 @@ namespace GridPuzzle
         MenuView menu;
         GadgetBar gadgets;
         Image gadgetCatcher;
+        RefillPopup refill;
+        StoreView store;
+        PurchasePopup purchasePopup;
+        /// <summary>Coins paid for the last clear, and the perfect streak before it (for the clear card).</summary>
+        Economy.Payout lastPay;
+        int lastPrevStreak;
 
         public int Cleared
         {
@@ -112,7 +117,7 @@ namespace GridPuzzle
             board.Init(safe, new Vector2(0, 150));
 
             hud = gameObject.AddComponent<HudView>();
-            hud.Init(safe, Restart, NextStage, ShowMenu);
+            hud.Init(safe, Restart, NextStage, ShowMenu, OpenStore);
 
             controls = gameObject.AddComponent<ControlsView>();
             controls.Init(safe, d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
@@ -129,6 +134,7 @@ namespace GridPuzzle
             catcher.gameObject.AddComponent<CellTap>().OnTap = CancelGadget;
             catcher.gameObject.SetActive(false);
             board.CellTapped += TapCell;
+            Wallet.Changed += RefreshGadgets;
 
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             // Testing only: stage select. Compiled out of release builds.
@@ -137,6 +143,23 @@ namespace GridPuzzle
 
             menu = gameObject.AddComponent<MenuView>();
             menu.Init(canvasGo.transform, this);
+
+            // Overlays above the menu; each moves itself to the top when shown.
+            refill = gameObject.AddComponent<RefillPopup>();
+            refill.Init(canvasGo.transform, OpenStore, t => gadgets.Punch(t));
+            store = gameObject.AddComponent<StoreView>();
+            purchasePopup = gameObject.AddComponent<PurchasePopup>();
+            store.Init(canvasGo.transform, p => purchasePopup.Show(p));
+            purchasePopup.Init(canvasGo.transform);
+            gameObject.AddComponent<AdService>().Init(canvasGo.transform);
+        }
+
+        void OnDestroy() => Wallet.Changed -= RefreshGadgets;
+
+        public void OpenStore()
+        {
+            CancelGadget();
+            store.Show();
         }
 
         public void ShowMenu()
@@ -206,6 +229,7 @@ namespace GridPuzzle
         public MoveKind Move(Dir d)
         {
             if (State != RunState.Playing) return MoveKind.Blocked;
+            if (refill.Visible || store.Visible || purchasePopup.Visible || AdService.Showing) return MoveKind.Blocked;
             // Any input outside the grid cancels an aimed gadget instead of moving.
             if (armed != null) { CancelGadget(); return MoveKind.Blocked; }
             var kind = Play.Move(d);
@@ -213,6 +237,12 @@ namespace GridPuzzle
             UpdateRewards();
             if (kind == MoveKind.Finished)
             {
+                // Coins: rewards collected (walked or claimed) × the perfect-streak multiplier.
+                lastPrevStreak = Wallet.Streak;
+                lastPay = Economy.ForClear(Play.RewardsCollected, Play.Board.RewardCount, lastPrevStreak);
+                Wallet.Streak = lastPay.NewStreak;
+                Wallet.Add(lastPay.Coins);
+
                 if (CurrentMode == Mode.Campaign)
                 {
                     Cleared = Mathf.Max(Cleared, StageIndex + 1);
@@ -234,7 +264,7 @@ namespace GridPuzzle
 
         void ShowClear()
         {
-            if (State == RunState.Cleared) hud.ShowClear(true, Play.RewardsCollected, Play.Board.RewardCount);
+            if (State == RunState.Cleared) hud.ShowClear(true, Play.RewardsCollected, Play.Board.RewardCount, lastPay, lastPrevStreak);
         }
 
         /// <summary>Back to the stage's original layout. Gadget uses already spent are not refunded.</summary>
@@ -250,8 +280,7 @@ namespace GridPuzzle
 
         // ---- Gadgets ----
 
-        public int GadgetUses(GadgetType t) => PlayerPrefs.GetInt(GadgetUsesKey + (int)t, 0);
-        void SetGadgetUses(GadgetType t, int n) { PlayerPrefs.SetInt(GadgetUsesKey + (int)t, Mathf.Max(0, n)); PlayerPrefs.Save(); }
+        public int GadgetUses(GadgetType t) => Wallet.GadgetUses(t);
         public bool GadgetUnlocked(GadgetType t) => Cleared >= Gadgets.UnlockStage(t);
 
         /// <summary>Each gadget grants its starting uses once, the first time it is unlocked.</summary>
@@ -262,7 +291,7 @@ namespace GridPuzzle
                 var t = (GadgetType)i;
                 if (!GadgetUnlocked(t) || PlayerPrefs.GetInt(GadgetGrantedKey + i, 0) == 1) continue;
                 PlayerPrefs.SetInt(GadgetGrantedKey + i, 1);
-                SetGadgetUses(t, GadgetUses(t) + Gadgets.StartingUses);
+                Wallet.AddGadgetUses(t, Gadgets.StartingUses);
             }
         }
 
@@ -284,7 +313,10 @@ namespace GridPuzzle
             if (State != RunState.Playing) return;
             bool wasArmed = armed == t;
             CancelGadget();
-            if (wasArmed || !GadgetUnlocked(t) || GadgetUses(t) <= 0 || !Gadgets.HasTarget(t, Play)) return;
+            if (wasArmed || !GadgetUnlocked(t)) return;
+            // Out of uses: offer a refill (coins or a rewarded ad).
+            if (GadgetUses(t) <= 0) { refill.Show(t); return; }
+            if (!Gadgets.HasTarget(t, Play)) return;
             armed = t;
             pendingPad = -1;
             // Catcher above the HUD, D-pad and gadget bar; the board above the catcher.
@@ -341,7 +373,7 @@ namespace GridPuzzle
                     break;
             }
             // The effect is in place: only now is the use spent.
-            SetGadgetUses(t, GadgetUses(t) - 1);
+            Wallet.AddGadgetUses(t, -1);
             CancelGadget();
         }
 
@@ -356,6 +388,7 @@ namespace GridPuzzle
         public void NextStage()
         {
             CancelInvoke(nameof(ShowClear));
+            // TODO(ads): campaign interstitial here, skipped when Wallet.NoAds.
             // A cleared daily continues straight into the campaign, at the stage the player is up to.
             if (CurrentMode == Mode.Daily) LoadStage(CampaignIndex);
             else LoadStage(StageIndex + 1);

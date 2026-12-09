@@ -26,6 +26,8 @@ namespace GridPuzzle
         public static readonly Color RewardLit = Hex("#F28C28");
         public static readonly Color RewardIcon = Hex("#FFC27A");
 
+        public static readonly Color Coin = Hex("#FFD166");
+
         public static readonly Color Start = Hex("#2FD3A5");
         public static readonly Color FinishIdle = Hex("#1B7F6B");
         public static readonly Color FinishLit = Hex("#3FF0BE");
