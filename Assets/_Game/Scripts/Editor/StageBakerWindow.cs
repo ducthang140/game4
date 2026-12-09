@@ -25,8 +25,9 @@ namespace GridPuzzle.EditorTools
             seed = EditorGUILayout.IntField("Seed", seed);
             if (GUILayout.Button("Bake + curate", GUILayout.Height(30))) Bake(count, seed);
             EditorGUILayout.HelpBox(
-                $"Curation regenerates any stage with more than {StageCurator.MaxSolutions} solutions, fewer than " +
-                $"{StageCurator.MinDecisionFraction:P0} decision steps (min {StageCurator.MinDecisions}), or a layout that nearly matches an " +
+                $"Curation regenerates any stage with more than {StageCurator.MaxSolutions}→{StageCurator.MaxSolutionsHard} solutions or fewer than " +
+                $"{StageCurator.MinDecisionFraction:P0}→{StageCurator.MinDecisionFractionHard:P0} decision steps (easy→hard, min {StageCurator.MinDecisions}), " +
+                "rewards that give the route away (they mark the right turn at a choice, or sit in a row), or a layout that nearly matches an " +
                 "earlier stage after mirroring or rotating 180°.\n" +
                 $"Also bakes {DailySchedule.Days} daily stages (one per calendar date, seeded by month + day), curated the same way and never matching a campaign stage.", MessageType.None);
 
@@ -39,6 +40,7 @@ namespace GridPuzzle.EditorTools
             var s = lib.Stages[preview];
             EditorGUILayout.LabelField($"{(MechanicSet)s.Set}   {s.Mechanics}   difficulty {s.Difficulty:0.00}");
             EditorGUILayout.LabelField($"X/S ratio {s.Ratio:0.00} (target {s.TargetRatio:0.00})   walls {s.WallCount}  specials {s.SpecialCount}  empty {s.EmptyCount}  rewards {s.CountOf(CellType.Reward)}");
+            EditorGUILayout.LabelField($"rewards: {s.RewardHints} hints, {s.RewardTrail} trail links, {s.RewardLures} lures");
             EditorGUILayout.LabelField($"decoys {s.DecoyCount}  decisions {s.DecisionPoints}/{s.Solution.Length}  forced {s.ForcedRatio:P0}  solutions {(s.SolutionCount >= 50 || s.SolutionCount < 0 ? "50+" : s.SolutionCount.ToString())}");
             using (new EditorGUILayout.HorizontalScope())
             {

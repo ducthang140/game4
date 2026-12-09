@@ -153,7 +153,21 @@ namespace GridPuzzle
 
             Fill(targets, solArr);
 
-            var stage = new StageData { Cells = (Cell[])cells.Clone(), Solution = solArr };
+            // Rewards that end up marking the correct branch at a decision get moved to another blank cell on the route.
+            // Moving a reward can open a bypass, so the moved layout must pass validation; otherwise keep the original.
+            var moved = RelocateHintRewards(cells, solArr);
+            if (moved != null)
+            {
+                var m = Finish(moved, solArr, ratio, out score);
+                if (m != null) return m;
+            }
+            return Finish(cells, solArr, ratio, out score);
+        }
+
+        StageData Finish(Cell[] cs, int[] solArr, float ratio, out double score)
+        {
+            score = 0;
+            var stage = new StageData { Cells = (Cell[])cs.Clone(), Solution = solArr };
             stage.EmptyCount = stage.CountOf(CellType.Empty);
             if (stage.EmptyCount < StageRecipe.MinEmpty || stage.EmptyCount > StageRecipe.MaxEmpty) return null;
             int specials = stage.SpecialCount;
@@ -166,9 +180,12 @@ namespace GridPuzzle
             stage.Ratio = specials == 0 ? 0 : (float)walls / specials;
             if (Math.Abs(stage.Ratio - recipe.TargetRatio) > recipe.RatioTolerance) return null;
 
-            StageValidator.Measure(stage.Cells, solArr, out int tempting, out int decisions);
+            StageValidator.Measure(stage.Cells, solArr, out int tempting, out int decisions, out int hints, out int lures, out int trail);
             stage.Tempting = tempting;
             stage.DecisionPoints = decisions;
+            stage.RewardHints = hints;
+            stage.RewardLures = lures;
+            stage.RewardTrail = trail;
             if (decisions < Math.Max(recipe.MinDecisions, (int)Math.Ceiling(recipe.DecisionFraction * solArr.Length))) return null;
 
             var parts = new List<string>();
@@ -184,8 +201,53 @@ namespace GridPuzzle
 
             int sols = count < 0 ? 50 : count;
             score = -20.0 * Math.Abs(stage.Ratio - recipe.TargetRatio) + 1.0 * tempting + 2.0 * decisions
-                    - (0.3 + 1.5 * recipe.Difficulty) * sols + (sols <= 3 ? 6 + 10 * recipe.Difficulty : 0) + 30.0 * ratio + rng.NextDouble();
+                    - (0.3 + 1.5 * recipe.Difficulty) * sols + (sols <= 3 ? 6 + 10 * recipe.Difficulty : 0) + 30.0 * ratio
+                    + (1 + 2 * recipe.Difficulty) * lures - (2 + 4 * recipe.Difficulty) * hints - 2.0 * trail + rng.NextDouble();
+            if (StageCurator.Weakness(stage) != null) score -= 1000;   // prefer layouts that already pass curation
             return stage;
+        }
+
+        /// <summary>
+        /// Greedily moves "hint" rewards (the correct move at a decision steps onto them and no other move does)
+        /// to blank cells on the intended route, keeping the move that best lowers hints and trail links.
+        /// Returns null if nothing improved.
+        /// </summary>
+        Cell[] RelocateHintRewards(Cell[] source, int[] solArr)
+        {
+            var cs = (Cell[])source.Clone();
+            double Cost(Cell[] c)
+            {
+                StageValidator.Measure(c, solArr, out _, out _, out int h, out int l, out int t);
+                return 3.0 * h + 2.0 * t - 0.5 * l;
+            }
+            var route = new List<int>();
+            for (int i = 1; i < walk.Count - 1; i++) route.Add(walk[i].Cell);
+
+            double cost = Cost(cs);
+            bool improved = false;
+            for (int pass = 0; pass < recipe.Rewards; pass++)
+            {
+                long hintMask = StageValidator.HintRewards(cs, solArr);
+                if (hintMask == 0) break;
+                Cell[] best = null;
+                double bestCost = cost - 0.01;
+                for (int h = 0; h < Nc; h++)
+                {
+                    if ((hintMask & (1L << h)) == 0) continue;
+                    foreach (var c in route)
+                    {
+                        if (cs[c].Type != CellType.Empty) continue;
+                        var trial = (Cell[])cs.Clone();
+                        trial[h] = Cell.Of(CellType.Empty);
+                        trial[c] = Cell.Of(CellType.Reward);
+                        double tc = Cost(trial);
+                        if (tc < bestCost) { bestCost = tc; best = trial; }
+                    }
+                }
+                if (best == null) break;
+                cs = best; cost = bestCost; improved = true;
+            }
+            return improved ? cs : null;
         }
 
         // ---------------------------------------------------------------- 1. walk
@@ -349,29 +411,56 @@ namespace GridPuzzle
                 pipeCells.Add(walk[i].Cell);
             }
 
-            // Rewards: prefer the first free cell just after each mechanic, then anywhere.
-            var mech = new List<int>(rotIdx);
-            mech.AddRange(pipeIdx);
-            for (int i = 1; i < walk.Count; i++) if (walk[i].Arrival) mech.Add(i);
-            Shuffle(mech);
-            int placed = 0;
-            foreach (var m in mech)
+            return PlaceRewards(plain, used, rotIdx, pipeIdx);
+        }
+
+        /// <summary>
+        /// Rewards go where they make the player go out of their way, not where they trace the route:
+        /// favour cells off the direct start→finish line, avoid the cell a mechanic's exit points at,
+        /// and avoid rewards next to each other along the walk (a dotted line to follow).
+        /// </summary>
+        bool PlaceRewards(List<int> plain, HashSet<int> used, List<int> rotIdx, List<int> pipeIdx)
+        {
+            int start = walk[0].Cell, finish = walk[walk.Count - 1].Cell;
+            int direct = Manhattan(start, finish);
+            var mechIdx = new HashSet<int>(rotIdx);
+            mechIdx.UnionWith(pipeIdx);
+            var placedIdx = new List<int>();
+            double sharp = 0.5 + recipe.Difficulty;
+
+            for (int n = 0; n < recipe.Rewards; n++)
             {
-                if (placed >= recipe.Rewards) break;
-                int j = plain.Find(k => k > m && !used.Contains(k));
-                if (j <= 0) continue;
-                used.Add(j); placed++;
-                cells[walk[j].Cell] = Cell.Of(CellType.Reward);
+                var cands = plain.FindAll(k => !used.Contains(k));
+                if (cands.Count == 0) return false;
+                var weights = new double[cands.Count];
+                double total = 0;
+                for (int ci = 0; ci < cands.Count; ci++)
+                {
+                    int k = cands[ci], c = walk[k].Cell;
+                    double score = 0.5 * (Manhattan(start, c) + Manhattan(c, finish) - direct);
+                    if (mechIdx.Contains(k - 1) || walk[k - 1].Arrival) score -= 3;   // a mechanic's exit points straight at it
+                    int nearest = int.MaxValue;
+                    foreach (var p in placedIdx)
+                    {
+                        int gap = Math.Abs(p - k);
+                        nearest = Math.Min(nearest, gap);
+                        if (gap <= 3 && Manhattan(walk[p].Cell, c) <= 1) score -= 4;     // dotted line
+                    }
+                    if (placedIdx.Count > 0) score += 0.3 * Math.Min(nearest, 4);
+                    weights[ci] = Math.Exp(score * sharp);
+                    total += weights[ci];
+                }
+                double roll = rng.NextDouble() * total;
+                int pick = cands[cands.Count - 1];
+                for (int ci = 0; ci < cands.Count; ci++)
+                {
+                    roll -= weights[ci];
+                    if (roll <= 0) { pick = cands[ci]; break; }
+                }
+                used.Add(pick); placedIdx.Add(pick);
+                cells[walk[pick].Cell] = Cell.Of(CellType.Reward);
             }
-            var rest = plain.FindAll(k => !used.Contains(k));
-            Shuffle(rest);
-            foreach (var j in rest)
-            {
-                if (placed >= recipe.Rewards) break;
-                used.Add(j); placed++;
-                cells[walk[j].Cell] = Cell.Of(CellType.Reward);
-            }
-            return placed == recipe.Rewards;
+            return true;
         }
 
         // ---------------------------------------------------------------- 3. forcing

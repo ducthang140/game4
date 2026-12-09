@@ -44,8 +44,9 @@ namespace GridPuzzle
         /// Difficulty curve (stage number s = index + 1):
         /// stages 1-20 are four teaching bands of 5 stages. Each band introduces a mechanic on an easy stage and
         /// ramps steeply to a challenging "mastery" stage; each band starts and ends a little higher than the last.
-        /// From stage 21 the base difficulty eases up
-        /// to a plateau at stage 40 with a 5-stage breather → spike rhythm on top, which continues afterwards.
+        /// Every band ends on a mastery stage above 0.9; band openers stay easy (0.05 / 0.10 / 0.15 / 0.20).
+        /// From stage 21 the base ramps fast (0.60 → 0.90 by stage 30), then keeps climbing slowly toward 1.0,
+        /// with a 5-stage breather → spike rhythm on top.
         /// </summary>
         public static float DifficultyOf(int index, Random rng)
         {
@@ -53,12 +54,17 @@ namespace GridPuzzle
             if (s <= 20)
             {
                 int band = (s - 1) / 5, pos = (s - 1) % 5;            // band 0..3, position 0..4
-                float lo = 0.05f + 0.05f * band, hi = 0.62f + 0.08f * band;
+                float lo = 0.05f + 0.05f * band, hi = 0.92f + 0.02f * band;
                 return lo + (hi - lo) * (float)Math.Pow(pos / 4.0, 1.2);
             }
-            double t = Math.Min(1.0, (s - 21) / 19.0);
-            double b = 0.38 + 0.42 * (1 - (1 - t) * (1 - t));
-            double[] wave = { -0.12, -0.04, 0.02, 0.08, 0.15 };
+            double b;
+            if (s <= 30)
+            {
+                double t = (s - 21) / 9.0;
+                b = 0.60 + 0.30 * (1 - (1 - t) * (1 - t));
+            }
+            else b = 0.90 + 0.10 * (1 - Math.Exp(-(s - 30) / 150.0));
+            double[] wave = { -0.14, -0.06, 0.0, 0.04, 0.08 };
             double d = b + wave[(s - 21) % 5] + (rng.NextDouble() * 2 - 1) * 0.03;
             return (float)Math.Max(0, Math.Min(1, d));
         }
@@ -91,15 +97,18 @@ namespace GridPuzzle
             if (r.HasTeleports)
             {
                 if (d > 0.35 && rng.NextDouble() < 0.6 || d > 0.55) r.TeleportPairs = 2;
-                if (d > 0.7 && (r.Set == MechanicSet.Tel || rng.NextDouble() < 0.3)) r.TeleportPairs = 3;
+                if (d > 0.6 && (r.Set == MechanicSet.Tel || rng.NextDouble() < 0.2 + 0.4 * d)) r.TeleportPairs = 3;
             }
-            if (r.HasRotators && d > 0.6 && rng.NextDouble() < 0.4) r.Rotators = 2;
+            if (r.HasRotators && d > 0.5 && rng.NextDouble() < 0.2 + 0.4 * d) r.Rotators = 2;
             if (simple) { r.TeleportPairs = Math.Min(r.TeleportPairs, 1); r.Rotators = Math.Min(r.Rotators, 1); }
 
             // Board density: 9..15 blank cells, the rest split by the difficulty ratio.
             r.TargetEmpty = rng.Next(MinEmpty, MaxEmpty + 1);
-            int budget = Board.N - r.TargetEmpty - 2;            // walls + specials
             r.TargetRatio = 1f + (0.25f - 1f) * d;              // lerp(1.0, 0.25, D)
+            // Small mechanic sets can't supply enough specials for a low ratio on a crowded board: leave more cells blank instead.
+            int cap = 6 + (r.HasDir ? 8 : 0) + r.Rotators + (r.HasRotators && !simple && d > 0.25 ? 2 : 0) + 2 * r.TeleportPairs;
+            while (r.TargetEmpty < MaxEmpty && Math.Round((Board.N - r.TargetEmpty - 2) / (1 + r.TargetRatio)) > cap) r.TargetEmpty++;
+            int budget = Board.N - r.TargetEmpty - 2;            // walls + specials
             int specials = (int)Math.Round(budget / (1 + r.TargetRatio));
 
             // Trim optional extras if the minimums already overshoot.
@@ -109,12 +118,13 @@ namespace GridPuzzle
             // Share out the remaining special cells.
             for (int guard = 0; guard < 64 && r.Specials < specials; guard++)
             {
-                int pick = rng.Next(8);
-                if (pick <= 2 && r.Rewards < 6) r.Rewards++;
-                else if (pick <= 4 && r.HasDir && r.Directionals < 5) r.Directionals++;
-                else if (pick == 5 && r.HasDir && r.DecoyPipes < 3) r.DecoyPipes++;
-                else if (pick == 6 && !simple && r.HasRotators && r.DecoyRotators < 2 && d > 0.25) r.DecoyRotators++;
-                else if (pick == 7 && r.Rewards < 6) r.Rewards++;
+                // Harder stages lean toward more rewards (each one a detour or a lure) and more decoys.
+                if (rng.NextDouble() < 0.35 + 0.35 * d && r.Rewards < 6) { r.Rewards++; continue; }
+                int pick = rng.Next(5);
+                if (pick <= 1 && r.HasDir && r.Directionals < 5) r.Directionals++;
+                else if (pick == 2 && r.HasDir && r.DecoyPipes < 3) r.DecoyPipes++;
+                else if (pick == 3 && !simple && r.HasRotators && r.DecoyRotators < 2 && d > 0.25) r.DecoyRotators++;
+                else if (pick == 4 && r.Rewards < 6) r.Rewards++;
                 else if (!CanGrow(r, d)) break;
             }
             r.TargetWalls = budget - r.Specials;

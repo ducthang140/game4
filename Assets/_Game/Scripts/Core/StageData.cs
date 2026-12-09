@@ -31,6 +31,10 @@ namespace GridPuzzle
         /// <summary>Steps of the intended solution with more than one legal forward move.</summary>
         public int DecisionPoints;
         public int Tempting;
+        // How rewards read along the intended solution (see StageValidator.Measure).
+        public int RewardHints;
+        public int RewardLures;
+        public int RewardTrail;
 
         public StageData Clone()
         {

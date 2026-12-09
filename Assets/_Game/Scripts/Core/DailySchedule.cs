@@ -15,7 +15,7 @@ namespace GridPuzzle
         /// <summary>Hours added to UTC to get the "game day": UTC+7, minus the 3-hour reset offset.</summary>
         public const int ResetOffsetHours = 7 - 3;
 
-        static readonly float[] Rhythm = { 0.40f, 0.48f, 0.56f, 0.64f, 0.72f, 0.82f, 0.92f };
+        static readonly float[] Rhythm = { 0.60f, 0.67f, 0.74f, 0.81f, 0.88f, 0.94f, 1.00f };
 
         /// <summary>The current daily's date: the day changes at 03:00 UTC+7.</summary>
         public static DateTime Today(DateTime utcNow) => utcNow.AddHours(ResetOffsetHours).Date;
@@ -44,7 +44,7 @@ namespace GridPuzzle
 
         /// <summary>Generates the daily stage for a day index (attempt <paramref name="round"/> &gt; 0 = a curation retry).</summary>
         public static StageData Generate(int dayIndex, int bakeSeed, int round = 0) =>
-            StageGenerator.Generate(StageIndexForRules, unchecked(Seed(dayIndex, bakeSeed) + round * 10_000_000), difficulty: Difficulty(dayIndex));
+            StageGenerator.Generate(StageIndexForRules, unchecked(Seed(dayIndex, bakeSeed) + round * 10_000_000), StageCurator.CandidatesFor(round), Difficulty(dayIndex));
 
         /// <summary>yyyymmdd, for saving which daily was cleared.</summary>
         public static int Stamp(DateTime date) => date.Year * 10000 + date.Month * 100 + date.Day;

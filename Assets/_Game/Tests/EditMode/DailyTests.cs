@@ -32,7 +32,7 @@ namespace GridPuzzle.Tests
                 Assert.AreEqual(DailySchedule.Difficulty(i), DailySchedule.Difficulty(i + 7));
             for (int c = 1; c < 7; c++)
                 Assert.Greater(DailySchedule.Difficulty(c), DailySchedule.Difficulty(c - 1), "the week ramps up");
-            Assert.GreaterOrEqual(DailySchedule.Difficulty(0), 0.35f, "dailies are post-tutorial");
+            Assert.GreaterOrEqual(DailySchedule.Difficulty(0), 0.6f, "dailies match the post-20 campaign");
         }
 
         [Test]

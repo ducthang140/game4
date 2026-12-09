@@ -162,7 +162,7 @@ namespace GridPuzzle
                 daily = $"Daily {MenuView.ShortDate(game.DailyDate)} (day {day}, week {DailySchedule.Cycle(day) + 1}/7)\n";
             }
             stats.text = daily + $"{(MechanicSet)s.Set}  ({s.Mechanics})   difficulty {s.Difficulty:0.00}\n" +
-                         $"X/S {s.Ratio:0.00} = {s.WallCount}/{s.SpecialCount}   empty {s.EmptyCount}   decisions {s.DecisionPoints}";
+                         $"X/S {s.Ratio:0.00} = {s.WallCount}/{s.SpecialCount}   empty {s.EmptyCount}   decisions {s.DecisionPoints}   reward hints {s.RewardHints} lures {s.RewardLures}";
         }
 
         void Update()

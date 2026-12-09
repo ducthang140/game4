@@ -58,22 +58,63 @@ namespace GridPuzzle
         /// Walks the intended solution and counts legal forward moves that aren't the intended one (tempting)
         /// and the steps that have at least one of them (decision points).
         /// </summary>
-        public static void Measure(Cell[] cells, int[] solution, out int tempting, out int decisions)
+        public static void Measure(Cell[] cells, int[] solution, out int tempting, out int decisions) =>
+            Measure(cells, solution, out tempting, out decisions, out _, out _, out _);
+
+        /// <summary>
+        /// Also measures how the rewards read along the intended solution:
+        /// hints  = decision points where the correct move steps onto a reward and no other legal move does (the reward shows the way);
+        /// lures  = decision points where a wrong legal move steps onto an uncollected reward (the reward is bait);
+        /// trail  = consecutive rewards (in collection order) that are grid-adjacent (a dotted line to follow).
+        /// </summary>
+        public static void Measure(Cell[] cells, int[] solution, out int tempting, out int decisions, out int hints, out int lures, out int trail) =>
+            Measure(cells, solution, out tempting, out decisions, out hints, out lures, out trail, out _);
+
+        /// <summary>Bitmask of the reward cells that act as hints (see Measure).</summary>
+        public static long HintRewards(Cell[] cells, int[] solution)
         {
+            Measure(cells, solution, out _, out _, out _, out _, out _, out long mask);
+            return mask;
+        }
+
+        static void Measure(Cell[] cells, int[] solution, out int tempting, out int decisions, out int hints, out int lures, out int trail, out long hintMask)
+        {
+            hintMask = 0;
             var b = new Board(cells);
             var ps = new PlayState(b);
-            tempting = decisions = 0;
+            tempting = decisions = hints = lures = trail = 0;
+            int lastReward = -1;
             foreach (var d in solution)
             {
                 var top = ps.Top;
                 int here = 0;
+                bool altReward = false;
                 for (int k = 0; k < 4; k++)
-                    if (k != d && Rules.TryForward(b, top.Cell, top.Entry, top.Rot, ps.Visited, k).Ok) here++;
+                {
+                    if (k == d || !Rules.TryForward(b, top.Cell, top.Entry, top.Rot, ps.Visited, k).Ok) continue;
+                    here++;
+                    if (cells[Board.Nb[top.Cell, k]].Type == CellType.Reward) altReward = true;
+                }
+                int next = Board.Nb[top.Cell, d];
+                bool correctReward = next >= 0 && cells[next].Type == CellType.Reward;
                 tempting += here;
-                if (here > 0) decisions++;
+                if (here > 0)
+                {
+                    decisions++;
+                    if (correctReward && !altReward) { hints++; hintMask |= 1L << next; }
+                    if (altReward) lures++;
+                }
+                if (correctReward)
+                {
+                    if (lastReward >= 0 && Manhattan(lastReward, next) == 1) trail++;
+                    lastReward = next;
+                }
                 if (ps.Move(d) == MoveKind.Blocked) return;
             }
         }
+
+        static int Manhattan(int a, int b) =>
+            System.Math.Abs(a % Board.W - b % Board.W) + System.Math.Abs(a / Board.W - b / Board.W);
 
         static bool Solvable(Board b, long blocked) =>
             new Solver(b, blocked).Solve(2_000_000) != Solver.Result.NoSolution; // budget overrun counts as "maybe"

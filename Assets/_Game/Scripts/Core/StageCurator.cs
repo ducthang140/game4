@@ -13,14 +13,25 @@ namespace GridPuzzle
     /// </summary>
     public static class StageCurator
     {
-        public const int MaxSolutions = 8;          // more than this = too loose
-        public const float MinDecisionFraction = 0.4f;
+        // Quality bars tighten with difficulty: easy stages may be looser, hard ones must be tight.
+        public const int MaxSolutions = 8;          // at D = 0; lerps to MaxSolutionsHard at D = 1
+        public const int MaxSolutionsHard = 3;
+        public const float MinDecisionFraction = 0.35f;     // at D = 0; lerps to MinDecisionFractionHard
+        public const float MinDecisionFractionHard = 0.45f;
         public const int MinDecisions = 5;
+
+        public static int MaxSolutionsFor(float d) => (int)Math.Round(MaxSolutions + (MaxSolutionsHard - MaxSolutions) * Clamp01(d));
+        public static float MinDecisionFractionFor(float d) => MinDecisionFraction + (MinDecisionFractionHard - MinDecisionFraction) * Clamp01(d);
+        /// <summary>How many reward hints + trail links a stage may have: a little slack on easy stages, almost none on hard ones.</summary>
+        public static int HintAllowance(StageData s) => Math.Max(1, (int)Math.Round(s.CountOf(CellType.Reward) * (0.5 - 0.3 * Clamp01(s.Difficulty))));
+        static float Clamp01(float v) => v < 0 ? 0 : v > 1 ? 1 : v;
         // Near-duplicate: at most this many of the 30 cells differ (cell type, pipe shape/orientation, pad pairing)...
         public const int NearDuplicateCells = 12;
         // ...or at most this many differ in silhouette (blank / X / special).
         public const int NearDuplicateSilhouette = 6;
-        public const int MaxRounds = 12;
+        public const int MaxRounds = 30;
+        /// <summary>Layouts tried per generator call; grows on later rounds for the few slots that keep failing.</summary>
+        public static int CandidatesFor(int round) => Math.Min(40, 12 + 2 * round);
 
         public sealed class Report
         {
@@ -32,9 +43,12 @@ namespace GridPuzzle
         /// <summary>Why a stage is weak, or null if it's fine.</summary>
         public static string Weakness(StageData s)
         {
-            if (s.SolutionCount < 0 || s.SolutionCount > MaxSolutions) return $"{(s.SolutionCount < 0 ? "50+" : s.SolutionCount.ToString())} solutions";
-            int need = Math.Max(MinDecisions, (int)Math.Ceiling(MinDecisionFraction * s.Solution.Length));
+            int maxSols = MaxSolutionsFor(s.Difficulty);
+            if (s.SolutionCount < 0 || s.SolutionCount > maxSols) return $"{(s.SolutionCount < 0 ? "50+" : s.SolutionCount.ToString())} solutions, max {maxSols}";
+            int need = Math.Max(MinDecisions, (int)Math.Ceiling(MinDecisionFractionFor(s.Difficulty) * s.Solution.Length));
             if (s.DecisionPoints < need) return $"{s.DecisionPoints} decision points, need {need}";
+            int allow = HintAllowance(s);
+            if (s.RewardHints + s.RewardTrail > allow) return $"rewards give the route away ({s.RewardHints} hints + {s.RewardTrail} trail, max {allow})";
             return null;
         }
 
@@ -43,7 +57,7 @@ namespace GridPuzzle
         /// generator calls finished so far (called from worker threads).
         /// </summary>
         public static StageData[] Build(int count, int seed, Report report = null, Action<int> progress = null, Func<bool> cancelled = null) =>
-            Curate(count, (i, round) => StageGenerator.Generate(i, seed * 100_000 + i + round * 10_000_000), null, report, progress, cancelled);
+            Curate(count, (i, round) => StageGenerator.Generate(i, seed * 100_000 + i + round * 10_000_000, CandidatesFor(round)), null, report, progress, cancelled);
 
         /// <summary>
         /// Generates and curates the 366 daily stages (indexed by <see cref="DailySchedule.DayIndex(int,int)"/>).

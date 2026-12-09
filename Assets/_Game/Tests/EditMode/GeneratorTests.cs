@@ -35,7 +35,7 @@ namespace GridPuzzle.Tests
         }
 
         [Test]
-        public void DifficultyCurve_RisesThroughBands_ThenPlateausAfter40()
+        public void DifficultyCurve_RampsFastAfter20_ThenKeepsClimbing()
         {
             var rng = new System.Random(3);
             float Avg(int from, int to)
@@ -46,12 +46,12 @@ namespace GridPuzzle.Tests
             }
             float b1 = Avg(1, 5), b2 = Avg(6, 10), b3 = Avg(11, 15), b4 = Avg(16, 20);
             Assert.That(b1 < b2 && b2 < b3 && b3 < b4, $"bands {b1} {b2} {b3} {b4}");
-            float early = Avg(21, 25), late = Avg(36, 40), plateau1 = Avg(41, 60), plateau2 = Avg(61, 100);
-            Assert.Less(early, late);
-            Assert.AreEqual(late, plateau1, 0.05f);
-            Assert.AreEqual(plateau1, plateau2, 0.03f);
-            // Still has ups and downs on the plateau (stage 41 breather vs stage 45 spike).
-            Assert.Greater(StageRecipe.DifficultyOf(44, rng) - StageRecipe.DifficultyOf(40, rng), 0.15f);
+            float r21 = Avg(21, 30), r31 = Avg(31, 60), r61 = Avg(61, 200), r201 = Avg(201, 500);
+            Assert.That(r21 < r31 && r31 < r61 && r61 < r201, $"post-20 {r21} {r31} {r61} {r201}");
+            Assert.Greater(r21, 0.7f, "fast ramp after the tutorial");
+            Assert.Greater(r31, 0.85f, "much harder than the old 0.82 plateau");
+            // Still has ups and downs (breather vs spike in each 5-stage group).
+            Assert.Greater(StageRecipe.DifficultyOf(44, rng) - StageRecipe.DifficultyOf(40, rng), 0.12f);
         }
 
         [Test]
@@ -69,7 +69,8 @@ namespace GridPuzzle.Tests
                     prev = d;
                 }
                 float first = StageRecipe.DifficultyOf(band * 5, rng);
-                Assert.GreaterOrEqual(prev - first, 0.5f, $"band {band + 1} ramp");
+                Assert.AreEqual(0.05f + 0.05f * band, first, 1e-4f, $"band {band + 1} opener stays easy");
+                Assert.Greater(prev, 0.9f, $"band {band + 1} mastery stage");
                 Assert.Greater(prev, prevFinale, $"band {band + 1} finale should top the previous one");
                 prevFinale = prev;
             }
