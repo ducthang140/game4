@@ -41,6 +41,24 @@ namespace GridPuzzle
         [SerializeField, Range(0.3f, 1f)] float labelUnderTokenScale = 0.55f;
         [Tooltip("Scale of cells an aimed gadget can't be used on.")]
         [SerializeField, Range(0.7f, 1f)] float untargetableScale = 0.9f;
+        [Tooltip("Extra size at the peak of the pop on each move (0.04 = 4%).")]
+        [SerializeField, Range(0f, 0.3f)] float movePop = 0.04f;
+        [Header("Finish cascade")]
+        [Tooltip("Total length of the path-order pop on a stage clear, in seconds: grows with the path, clamped to this range.")]
+        [SerializeField] Vector2 cascadeDuration = new Vector2(0.75f, 1.5f);
+        [Tooltip("Seconds added to the cascade per cell on the path, before clamping.")]
+        [SerializeField, Range(0f, 0.2f)] float cascadePerCell = 0.045f;
+        [Tooltip("Extra size at the peak of each cell's pop (0.04 = 4%).")]
+        [SerializeField, Range(0f, 0.6f)] float cascadePop = 0.04f;
+        [Tooltip("How long one cell's pop lasts, in seconds.")]
+        [SerializeField, Range(0.1f, 0.6f)] float cascadePopTime = 0.22f;
+        [Header("Start wave")]
+        [Tooltip("Delay between diagonals as the tiles pop in from top left to bottom right, in seconds.")]
+        [SerializeField, Range(0f, 0.15f)] float introStep = 0.045f;
+        [Tooltip("How long one tile takes to pop in, in seconds.")]
+        [SerializeField, Range(0.1f, 0.6f)] float introPopTime = 0.28f;
+        [Tooltip("Volume of the tick played for each diagonal (relative to the cascade tick).")]
+        [SerializeField, Range(0f, 1f)] float introVolume = 0.45f;
 
         CellView[] cells;
         RectTransform token;
@@ -52,6 +70,11 @@ namespace GridPuzzle
         PlayState play;
         Image padPreview;
         bool[] tiled;
+        readonly List<int> cascadeCells = new List<int>();
+        float cascadeStart, cascadeStep;
+        int cascadeNext;
+        float introStart;
+        int introNextDiagonal = int.MaxValue;
 
         public RectTransform Root => area;
         /// <summary>Called with the cell index when a cell is tapped while a gadget selection is shown.</summary>
@@ -79,6 +102,8 @@ namespace GridPuzzle
             for (int i = cellsParent.childCount - 1; i >= 0; i--) Destroy(cellsParent.GetChild(i).gameObject);
             arrows.Clear();
             padPreview = null;
+            cascadeCells.Clear();
+            introNextDiagonal = int.MaxValue;
             var theme = Palette.Theme;
 
             cells = new CellView[Board.N];
@@ -182,7 +207,7 @@ namespace GridPuzzle
                     padPreview.color = Palette.Teleport(pendingPair);
                     padPreview.rectTransform.sizeDelta = Vector2.one * CellSize * iconScale;
                 }
-                cells[pendingPad].Punch = 1f;
+                Pop(cells[pendingPad]);
             }
         }
 
@@ -203,7 +228,53 @@ namespace GridPuzzle
         /// <summary>A short bounce on a cell (gadget feedback).</summary>
         public void Punch(int cell)
         {
-            if (cells != null && cell >= 0 && cell < cells.Length) cells[cell].Punch = 1f;
+            if (cells != null && cell >= 0 && cell < cells.Length) Pop(cells[cell]);
+        }
+
+        void Pop(CellView v) => Pop(v, movePop, 0.2f);
+
+        static void Pop(CellView v, float amp, float time)
+        {
+            v.Punch = 1f;
+            v.PunchAmp = amp;
+            v.PunchSpeed = 1f / time;
+        }
+
+        /// <summary>Stage start: the tiles pop in diagonal by diagonal, from top left to bottom right.</summary>
+        public void PlayIntroWave()
+        {
+            if (cells == null) return;
+            introStart = Time.unscaledTime;
+            introNextDiagonal = 0;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                cells[i].IntroDelay = (i % Board.W + i / Board.W) * introStep;
+                cells[i].Rt.localScale = Vector3.zero;
+            }
+        }
+
+        static float EaseOutBack(float t)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1f;
+            float u = t - 1f;
+            return 1f + c3 * u * u * u + c1 * u * u;
+        }
+
+        /// <summary>
+        /// Pops every cell of the trail in the order the player walked it (stage clear).
+        /// Returns the cascade's total length in seconds, so the caller can wait for it.
+        /// </summary>
+        public float PlayFinishCascade()
+        {
+            cascadeCells.Clear();
+            if (cells == null || play == null) return 0f;
+            foreach (var s in play.Steps) cascadeCells.Add(s.Cell);
+            int n = cascadeCells.Count;
+            float total = Mathf.Clamp(n * cascadePerCell + cascadePopTime, cascadeDuration.x, cascadeDuration.y);
+            cascadeStep = n > 1 ? (total - cascadePopTime) / (n - 1) : 0f;
+            cascadeStart = Time.unscaledTime;
+            cascadeNext = 0;
+            return total;
         }
 
         /// <summary>Re-reads the PlayState and updates every cell.</summary>
@@ -232,7 +303,7 @@ namespace GridPuzzle
             if (lastMove == MoveKind.Teleported) tokenPop = 1f;
             if (lastMove == MoveKind.Blocked) shake = 1f;
             if (lastMove == MoveKind.Moved || lastMove == MoveKind.Teleported || lastMove == MoveKind.Finished)
-                cells[play.Position].Punch = 1f;
+                Pop(cells[play.Position]);
             if (lastMove == MoveKind.Finished) flash = 1f;
         }
 
@@ -344,17 +415,42 @@ namespace GridPuzzle
             if (shake > 0) token.anchoredPosition = tokenTarget + shakeOffset;
             if (!showToken) cells[play.Position].Rt.anchoredPosition = PosOf(play.Position) + shakeOffset;
 
+            // Finish cascade: pop the trail cells one after another, in walking order.
+            while (cascadeNext < cascadeCells.Count && Time.unscaledTime >= cascadeStart + cascadeNext * cascadeStep)
+            {
+                bool finish = cascadeNext == cascadeCells.Count - 1;
+                // Ticks along the path; the goal chime lands on the finish tile.
+                AudioService.Play(finish ? Sound.Goal : Sound.Pop);
+                if (finish) Haptics.Light(); else Haptics.Tick();
+                Pop(cells[cascadeCells[cascadeNext++]], cascadePop, cascadePopTime);
+            }
+
+            // Start wave: one quiet tick as each diagonal begins to pop in.
+            const int Diagonals = Board.W + Board.H - 1;
+            while (introNextDiagonal < Diagonals && Time.unscaledTime >= introStart + introNextDiagonal * introStep)
+            {
+                AudioService.Play(Sound.Pop, 1f, introVolume);
+                introNextDiagonal++;
+            }
+
             // Targets pulse while a gadget is aimed.
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
             for (int i = 0; i < cells.Length; i++)
             {
                 var v = cells[i];
                 bool scaling = v.Punch > 0 || !Mathf.Approximately(v.Scale, v.BaseScale);
-                if (v.Punch > 0) v.Punch = Mathf.MoveTowards(v.Punch, 0, dt * 5f);
-                if (scaling)
+                if (v.Punch > 0) v.Punch = Mathf.MoveTowards(v.Punch, 0, dt * v.PunchSpeed);
+                if (v.IntroDelay >= 0f)
+                {
+                    // Start wave owns the scale until this cell has popped in.
+                    float t = (Time.unscaledTime - introStart - v.IntroDelay) / introPopTime;
+                    if (t >= 1f) { v.IntroDelay = -1f; v.Rt.localScale = Vector3.one * v.Scale; }
+                    else v.Rt.localScale = Vector3.one * (t <= 0f ? 0f : EaseOutBack(t));
+                }
+                else if (scaling)
                 {
                     v.Scale = Mathf.MoveTowards(v.Scale, v.BaseScale, dt * 1.5f);
-                    v.Rt.localScale = Vector3.one * (v.Scale * (1f + 0.1f * Mathf.Sin(v.Punch * Mathf.PI)));
+                    v.Rt.localScale = Vector3.one * (v.Scale * (1f + v.PunchAmp * Mathf.Sin(v.Punch * Mathf.PI)));
                 }
                 if (v.Target != null && v.Target.gameObject.activeSelf)
                 {

@@ -37,11 +37,22 @@ namespace GridPuzzle
         [Tooltip("Reward icon alpha once its day is cleared.")]
         [SerializeField, Range(0f, 1f)] float claimedRewardAlpha = 0.35f;
         [SerializeField] Button shopButton;
+        [SerializeField] Button settingsButton;
         [SerializeField] Button coinsButton;
         [SerializeField] TMP_Text coins;
         [SerializeField, Range(0f, 1f)] float unavailableAlpha = 0.55f;
+        [Header("Transitions")]
+        [Tooltip("Slides the logo and buttons in when the menu opens.")]
+        [SerializeField] EnterAnimation enter;
+        [Tooltip("Scaled slightly while the menu fades in and out.")]
+        [SerializeField] RectTransform content;
+        [SerializeField, Range(0.05f, 0.6f)] float fadeTime = 0.22f;
+        [Tooltip("Content scale at the start of fading in and at the end of fading out.")]
+        [SerializeField, Range(0.9f, 1.1f)] float fadeScale = 1.04f;
 
         GameController game;
+        CanvasGroup group;
+        float fade = 1f, fadeTarget = 1f;
 
         public static string ShortDate(System.DateTime d) => $"{d.Day} {Months[d.Month - 1]}";
 
@@ -51,20 +62,56 @@ namespace GridPuzzle
             playButton.onClick.AddListener(game.StartCampaign);
             dailyButton.onClick.AddListener(game.StartDaily);
             shopButton.onClick.AddListener(game.OpenStore);
+            if (settingsButton != null) settingsButton.onClick.AddListener(game.OpenSettings);
             if (coinsButton != null) coinsButton.onClick.AddListener(game.OpenStore);
             Wallet.Changed += RefreshCoins;
-            Hide();
+            group = GetComponent<CanvasGroup>();
+            if (group == null) group = gameObject.AddComponent<CanvasGroup>();
+            Hide(animated: false);
         }
 
+        /// <summary>Opens the menu: fades in over the game while the logo and buttons slide into place.</summary>
         public void Show()
         {
             gameObject.SetActive(true);
+            group.blocksRaycasts = true;
+            fade = 0f;
+            fadeTarget = 1f;
+            ApplyFade();
+            if (enter != null) enter.Play();
             Refresh();
         }
 
-        public void Hide() => gameObject.SetActive(false);
+        /// <summary>Closes the menu; animated, it fades out (and stops taking taps at once) over the game.</summary>
+        public void Hide(bool animated = true)
+        {
+            if (!animated || !gameObject.activeSelf)
+            {
+                fade = fadeTarget = 0f;
+                gameObject.SetActive(false);
+                return;
+            }
+            group.blocksRaycasts = false;
+            fadeTarget = 0f;
+        }
 
-        public bool Visible => gameObject.activeSelf;
+        /// <summary>True while the menu is open (not while it is fading out).</summary>
+        public bool Visible => gameObject.activeSelf && fadeTarget > 0f;
+
+        void Update()
+        {
+            if (Mathf.Approximately(fade, fadeTarget)) return;
+            fade = Mathf.MoveTowards(fade, fadeTarget, Time.unscaledDeltaTime / fadeTime);
+            ApplyFade();
+            if (fade <= 0f && fadeTarget <= 0f) gameObject.SetActive(false);
+        }
+
+        void ApplyFade()
+        {
+            float e = fade * fade * (3f - 2f * fade); // smoothstep
+            group.alpha = e;
+            if (content != null) content.localScale = Vector3.one * Mathf.Lerp(fadeScale, 1f, e);
+        }
 
         void OnDestroy() => Wallet.Changed -= RefreshCoins;
 

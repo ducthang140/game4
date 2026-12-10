@@ -77,8 +77,8 @@ namespace GridPuzzle
         public float pipeTileRotation = 90f;
 
         [Header("Start and finish cells")]
-        public Color startTile = Hex("#AB7F6E");
-        public Color startText = Hex("#FFF5EF");
+        public Color startTile = Hex("#2F86EB");
+        public Color startText = Color.white;
         public Color finishTile = Hex("#9DBF8E");
         public Color finishText = Color.white;
         public Color finishLitTile = Hex("#6FA35E");

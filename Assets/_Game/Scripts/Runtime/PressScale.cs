@@ -9,6 +9,8 @@ namespace GridPuzzle
     {
         [Range(0.7f, 1f)] public float pressedScale = 0.93f;
         public float speed = 18f;
+        [Tooltip("Play the UI click on press. Off for buttons whose action has its own sound (the D-pad).")]
+        public bool clickSound = true;
 
         float current = 1f, target = 1f;
         Selectable selectable;
@@ -19,6 +21,7 @@ namespace GridPuzzle
         {
             if (selectable != null && !selectable.IsInteractable()) return;
             target = pressedScale;
+            if (clickSound) AudioService.Play(Sound.Click);
         }
 
         public void OnPointerUp(PointerEventData e) => target = 1f;

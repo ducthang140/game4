@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace GridPuzzle
 {
-    /// <summary>Game screen header (stage, rewards, coins, menu/restart buttons, hint) and the stage clear overlay.</summary>
+    /// <summary>Game screen header (stage, rewards, coins, menu/settings buttons, hint) and the stage clear overlay.</summary>
     public class HudView : MonoBehaviour
     {
         [System.Serializable]
@@ -27,7 +27,9 @@ namespace GridPuzzle
         [SerializeField] TMP_Text rewardText;
         [SerializeField] TMP_Text coinText;
         [SerializeField] Button menuButton;
-        [SerializeField] Button restartButton;
+        [Tooltip("Opens the settings window (which holds Restart during a stage).")]
+        [UnityEngine.Serialization.FormerlySerializedAs("restartButton")]
+        [SerializeField] Button settingsButton;
         [SerializeField] Button coinsButton;
         [SerializeField] string stageWord = "Stage";
         [SerializeField] string dailyWord = "Daily";
@@ -61,9 +63,19 @@ namespace GridPuzzle
 
         float clearAnim;
 
-        public void Bind(System.Action onRestart, System.Action onNext, System.Action onMenu, System.Action onStore)
+        [Header("Transitions")]
+        [Tooltip("Slides the header, D-pad and gadgets in when a stage is opened from the menu.")]
+        [SerializeField] EnterAnimation enter;
+
+        /// <summary>Entrance from the menu (the board plays its own tile wave).</summary>
+        public void PlayEnter()
         {
-            restartButton.onClick.AddListener(() => onRestart());
+            if (enter != null) enter.Play();
+        }
+
+        public void Bind(System.Action onSettings, System.Action onNext, System.Action onMenu, System.Action onStore)
+        {
+            settingsButton.onClick.AddListener(() => onSettings());
             nextButton.onClick.AddListener(() => onNext());
             menuButton.onClick.AddListener(() => onMenu());
             coinsButton.onClick.AddListener(() => onStore());

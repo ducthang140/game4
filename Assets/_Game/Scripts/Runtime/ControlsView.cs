@@ -16,6 +16,12 @@ namespace GridPuzzle
         {
             onMove = move;
             onConfirm = confirm;
+            // Moves have their own step sounds: no UI click on the D-pad.
+            foreach (var b in new[] { up, down, left, right })
+            {
+                var p = b.GetComponent<PressScale>();
+                if (p != null) p.clickSound = false;
+            }
             up.onClick.AddListener(() => onMove(Dir.Up));
             down.onClick.AddListener(() => onMove(Dir.Down));
             left.onClick.AddListener(() => onMove(Dir.Left));

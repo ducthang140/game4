@@ -88,8 +88,8 @@ MonoBehaviour:
     lit: {fileID: 21300000, guid: aad80f9e869a23542b4310d41e644dfd, type: 3}
   plainTile: {fileID: 21300000, guid: f1d91a8ec2dd13040ba5c0820fb5bded, type: 3}
   pipeTileRotation: 90
-  startTile: {r: 0.6627451, g: 0.49411765, b: 0.43137255, a: 1}
-  startText: {r: 1, g: 0.9647059, b: 0.9372549, a: 1}
+  startTile: {r: 0.18431373, g: 0.5254902, b: 0.92156863, a: 1}
+  startText: {r: 1, g: 1, b: 1, a: 1}
   finishTile: {r: 0.6156863, g: 0.7490196, b: 0.5568628, a: 1}
   finishText: {r: 1, g: 1, b: 1, a: 1}
   finishLitTile: {r: 0.43529412, g: 0.6392157, b: 0.36862746, a: 1}

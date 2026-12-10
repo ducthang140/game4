@@ -50,6 +50,7 @@ namespace GridPuzzle
             gameObject.SetActive(true);
             transform.SetAsLastSibling();
             anim = 1f;
+            AudioService.Play(Sound.Popup);
             Refresh();
         }
 

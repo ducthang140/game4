@@ -1,0 +1,78 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Nunito;src:url("../Assets/_Game/UI/Fonts/Nunito-ExtraBold.ttf");}
+html,body{margin:0;background:transparent;}
+</style></head><body>
+<svg id="logo" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+const svg=document.getElementById('logo');
+const v=+(new URLSearchParams(location.search).get('v')||1);
+const TRAIL='#3F7FC2';
+const ST={
+  lit:{face:'#9FCBF2',edge:'#5E9BD6',ink:'#FFFFFF',stroke:'#2F6DAE'},
+  start:{face:'#9BD8A4',edge:'#5FA86B',ink:'#FFFFFF',stroke:'#3E8A4C'},
+  fin:{face:'#6CC77A',edge:'#3F8F4C',ink:'#FFFFFF',stroke:'#2E7A3B'},
+  finIdle:{face:'#C6EBC9',edge:'#8FC596',ink:'#4E9A5A',stroke:'#FFFFFF'},
+  idle:{face:'#FFFFFF',edge:'#E2CFC7',ink:'#8A5A52',stroke:'#FFFFFF'},
+  wall:{face:'#C6ACA5',edge:'#A88E87',ink:'#FFFFFF',stroke:'#C6ACA5'}
+};
+function tile(cx,cy,S,st,ch,tilt=0,shine=true){
+  const r=S*0.2, d=S*0.09;
+  let s=`<g transform="rotate(${tilt} ${cx} ${cy})">
+  <rect x="${cx-S/2}" y="${cy-S/2+d}" width="${S}" height="${S}" rx="${r}" fill="${st.edge}"/>
+  <rect x="${cx-S/2}" y="${cy-S/2}" width="${S}" height="${S}" rx="${r}" fill="${st.face}"/>`;
+  if(shine) s+=`<rect x="${cx-S/2+S*0.08}" y="${cy-S/2+S*0.07}" width="${S*0.84}" height="${S*0.12}" rx="${S*0.06}" fill="#FFFFFF" opacity="0.35"/>`;
+  if(ch) s+=`<text x="${cx}" y="${cy+S*0.29}" text-anchor="middle" font-family="Nunito" font-size="${S*0.81}" fill="${st.ink}" stroke="${st.stroke}" stroke-width="${S*0.09}" stroke-linejoin="round" paint-order="stroke">${ch}</text>`;
+  return s+'</g>';
+}
+const line=(pts,w,col=TRAIL,extra='')=>`<polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
+const head=(x,y,dir,s)=>{const a={r:0,d:90,l:180,u:-90}[dir];return `<g transform="translate(${x} ${y}) rotate(${a})"><circle r="${s}" fill="${TRAIL}"/><path d="M${-s*0.25} ${-s*0.45} L${s*0.3} 0 L${-s*0.25} ${s*0.45}" fill="none" stroke="#FFFFFF" stroke-width="${s*0.28}" stroke-linecap="round" stroke-linejoin="round"/></g>`;};
+const tilt=[-4,3,-2,4,-3,-3,2,-4,3];
+let W,H,h='';
+
+if(v===1){ // snake: two rows joined by a looping trail, finish reached
+  const S=150,G=30,ox=45,oy=30; W=1000;H=490;
+  const T=[...'TRAIL'].map((c,i)=>({c,col:i,row:0})).concat([...'TILE'].map((c,i)=>({c,col:0.5+i,row:1})));
+  const ctr=t=>[ox+t.col*(S+G)+S/2, oy+t.row*(S+G+90)+S/2];
+  const P=T.map(ctr), L=P[4], T2=P[5], midY=(L[1]+T2[1])/2+12;
+  h+=line([...P.slice(0,5),[L[0]+S/2+30,L[1]],[L[0]+S/2+30,midY],[T2[0]-S/2-30,midY],[T2[0]-S/2-30,T2[1]],...P.slice(5)],26);
+  T.forEach((t,i)=>{const [x,y]=P[i];h+=tile(x,y,S,i==0?ST.start:i==8?ST.fin:ST.lit,t.c,tilt[i]);});
+}
+if(v===2){ // one row, trail still being drawn: TRAIL lit, TILE waiting
+  const S=130,G=18,WG=56,ox=40,oy=34; W=1440;H=220;
+  const xs=[];let x=ox+S/2;for(let i=0;i<9;i++){xs.push(x);x+=S+(i==4?WG:G);}
+  const y=oy+S/2, chars='TRAILTILE';
+  h+=line(xs.slice(5).map(x=>[x,y]),12,'#D9C4BC','stroke-dasharray="2 26"');
+  h+=line(xs.slice(0,5).map(x=>[x,y]).concat([[xs[4]+S/2+WG/2,y]]),24);
+  [...chars].forEach((c,i)=>h+=tile(xs[i],y,S,i==0?ST.start:i<5?ST.lit:i==8?ST.finIdle:ST.idle,c,tilt[i]));
+  h+=head(xs[4]+S/2+WG/2,y,'r',24);
+}
+if(v===3){ // a solved stage board: 5x3, TRAIL / lit return row / TILE + wall
+  const S=120,G=14,pad=28,ox=20,oy=16; const bw=5*S+4*G+2*pad, bh=3*S+2*G+2*pad; W=bw+2*ox;H=bh+2*oy+16;
+  h+=`<rect x="${ox}" y="${oy+12}" width="${bw}" height="${bh}" rx="44" fill="#E2CFC7"/><rect x="${ox}" y="${oy}" width="${bw}" height="${bh}" rx="44" fill="#FFFFFF"/>`;
+  const c=(col,row)=>[ox+pad+col*(S+G)+S/2, oy+pad+row*(S+G)+S/2];
+  const grid=[['T','start'],['R','lit'],['A','lit'],['I','lit'],['L','lit'],
+              ['','lit'],['','lit'],['','lit'],['','lit'],['','lit'],
+              ['T','lit'],['I','lit'],['L','lit'],['E','fin'],['','wall']];
+  const order=[0,1,2,3,4,9,8,7,6,5,10,11,12,13];
+  grid.forEach((g,i)=>{const [x,y]=c(i%5,Math.floor(i/5));h+=tile(x,y,S,ST[g[1]],g[0],0,false);});
+  const [wx,wy]=c(4,2); h+=`<path d="M${wx-18} ${wy-18} L${wx+18} ${wy+18} M${wx+18} ${wy-18} L${wx-18} ${wy+18}" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>`;
+  h+=`<g opacity="0.9">`+line(order.map(i=>c(i%5,Math.floor(i/5))),14)+`</g>`;
+  grid.forEach((g,i)=>{if(!g[0])return;const [x,y]=c(i%5,Math.floor(i/5));const st=ST[g[1]];
+    h+=`<text x="${x}" y="${y+S*0.29}" text-anchor="middle" font-family="Nunito" font-size="${S*0.81}" fill="${st.ink}" stroke="${st.stroke}" stroke-width="${S*0.1}" stroke-linejoin="round" paint-order="stroke">${g[0]}</text>`;});
+}
+if(v===4){ // wordmark: plain lettering riding on a pipe-style trail
+  W=1180;H=370;
+  h+=`<g id="tx"><text x="${W/2}" y="200" text-anchor="middle" font-family="Nunito" font-size="210" fill="#E2CFC7" stroke="#E2CFC7" stroke-width="44" stroke-linejoin="round" transform="translate(0 12)">Trail Tile</text>
+  <text x="${W/2}" y="200" text-anchor="middle" font-family="Nunito" font-size="210" fill="#8A5A52" stroke="#FFFFFF" stroke-width="30" stroke-linejoin="round" paint-order="stroke">Trail Tile</text></g>`;
+}
+svg.setAttribute('width',W);svg.setAttribute('height',H);svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+svg.innerHTML=h;
+if(v===4){ document.fonts.ready.then(()=>{
+  const b=svg.querySelector('#tx text:last-child').getBBox();
+  const y1=b.y+b.height+26, y0=y1-0, x0=b.x+30, x1=b.x+b.width-30, xm=b.x+b.width*0.47, up=y1-46;
+  const tr=line([[x0,y1],[xm-40,y1],[xm-40,up],[xm+40,up],[xm+40,y1],[x1,y1]],24);
+  const sq=(x,y,st)=>tile(x,y,64,st,'',0,false);
+  svg.insertAdjacentHTML('afterbegin',tr);
+  svg.insertAdjacentHTML('beforeend',sq(x0-8,y1,ST.start)+sq(x1+8,y1,ST.fin));
+});}
+</script></body></html>

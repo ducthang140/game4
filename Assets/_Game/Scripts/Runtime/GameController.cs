@@ -54,9 +54,12 @@ namespace GridPuzzle
         [SerializeField] RefillPopup refill;
         [SerializeField] StoreView store;
         [SerializeField] PurchasePopup purchasePopup;
+        [SerializeField] SettingsPopup settings;
         [SerializeField] AdService ads;
         [Tooltip("Where the test-only stage picker is built (editor and development builds).")]
         [SerializeField] RectTransform debugParent;
+        [Tooltip("Pause between the end of the finish cascade and the stage complete popup, in seconds (lets the goal chime fade first).")]
+        [SerializeField, Range(0f, 1f)] float clearPopupDelay = 0.45f;
         /// <summary>Coins paid for the last clear, and the perfect streak before it (for the clear card).</summary>
         Economy.Payout lastPay;
         int lastPrevStreak;
@@ -94,7 +97,7 @@ namespace GridPuzzle
 
         void BuildUI()
         {
-            hud.Bind(Restart, NextStage, ShowMenu, OpenStore);
+            hud.Bind(OpenSettings, NextStage, ShowMenu, OpenStore);
             controls.Bind(d => Move(d), () => { if (State == RunState.Cleared) NextStage(); });
             gadgets.Bind(PressGadget);
             RefreshGadgets();
@@ -117,10 +120,18 @@ namespace GridPuzzle
             refill.Bind(OpenStore, t => gadgets.Punch(t));
             store.Bind(p => purchasePopup.Show(p));
             purchasePopup.Bind();
+            settings.Bind(Restart);
             ads.Bind();
         }
 
         void OnDestroy() => Wallet.Changed -= RefreshGadgets;
+
+        /// <summary>Settings window; Restart is offered only while a stage is being played.</summary>
+        public void OpenSettings()
+        {
+            CancelGadget();
+            settings.Show(State == RunState.Playing && !menu.Visible);
+        }
 
         public void OpenStore()
         {
@@ -185,7 +196,10 @@ namespace GridPuzzle
             layout = (Cell[])Stage.Cells.Clone();
             Play = new PlayState(new Board(layout));
             board.Build(Play);
+            board.PlayIntroWave();
             hud.ShowClear(false);
+            // From the menu: the menu fades out while the header and controls slide in.
+            if (menu.Visible) hud.PlayEnter();
             menu.Hide();
             UpdateRewards();
             SetState(RunState.Playing);
@@ -195,12 +209,14 @@ namespace GridPuzzle
         public MoveKind Move(Dir d)
         {
             if (State != RunState.Playing) return MoveKind.Blocked;
-            if (refill.Visible || store.Visible || purchasePopup.Visible || AdService.Showing) return MoveKind.Blocked;
+            if (refill.Visible || store.Visible || purchasePopup.Visible || settings.Visible || AdService.Showing) return MoveKind.Blocked;
             // Any input outside the grid cancels an aimed gadget instead of moving.
             if (armed != null) { CancelGadget(); return MoveKind.Blocked; }
+            int rewardsBefore = Play.RewardsCollected;
             var kind = Play.Move(d);
             board.Refresh(kind);
             UpdateRewards();
+            Feedback(kind, Play.RewardsCollected > rewardsBefore);
             if (kind == MoveKind.Finished)
             {
                 // Coins: rewards collected (walked or claimed) × the perfect-streak multiplier.
@@ -223,14 +239,44 @@ namespace GridPuzzle
                     PlayerPrefs.Save();
                 }
                 SetState(RunState.Cleared);
-                Invoke(nameof(ShowClear), 0.45f);
+                // The popup waits for the trail to finish popping in walking order.
+                Invoke(nameof(ShowClear), board.PlayFinishCascade() + clearPopupDelay);
             }
             return kind;
         }
 
         void ShowClear()
         {
-            if (State == RunState.Cleared) hud.ShowClear(true, Play.RewardsCollected, Play.Board.RewardCount, lastPay, lastPrevStreak);
+            if (State != RunState.Cleared) return;
+            hud.ShowClear(true, Play.RewardsCollected, Play.Board.RewardCount, lastPay, lastPrevStreak);
+            AudioService.Play(Sound.Clear);
+            Haptics.Success();
+        }
+
+        /// <summary>Sound and vibration for a move.</summary>
+        void Feedback(MoveKind kind, bool gotReward)
+        {
+            switch (kind)
+            {
+                case MoveKind.Moved:
+                    AudioService.Play(Sound.Step);
+                    Haptics.Tick();
+                    break;
+                case MoveKind.Teleported:
+                    AudioService.Play(Sound.Teleport);
+                    Haptics.Light();
+                    break;
+                case MoveKind.Backtracked:
+                    AudioService.Play(Sound.Back);
+                    Haptics.Tick();
+                    break;
+                case MoveKind.Blocked:
+                    AudioService.Play(Sound.Blocked);
+                    Haptics.Medium();
+                    break;
+                // MoveKind.Finished: silent here; the finish cascade plays the goal chime when it reaches the finish tile.
+            }
+            if (gotReward) AudioService.Play(Sound.Gem);
         }
 
         /// <summary>Back to the stage's original layout. Gadget uses already spent are not refunded.</summary>
@@ -241,6 +287,7 @@ namespace GridPuzzle
             layout = (Cell[])Stage.Cells.Clone();
             Play = new PlayState(new Board(layout));
             board.Build(Play);
+            board.PlayIntroWave();
             UpdateRewards();
         }
 
@@ -339,6 +386,8 @@ namespace GridPuzzle
                     break;
             }
             // The effect is in place: only now is the use spent.
+            AudioService.Play(Sound.Gadget);
+            Haptics.Light();
             Wallet.AddGadgetUses(t, -1);
             CancelGadget();
         }
