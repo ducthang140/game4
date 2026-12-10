@@ -15,9 +15,9 @@ namespace GridPuzzle
 
         [System.NonSerialized] public float Angle, TargetAngle, Punch;
         [System.NonSerialized] public float Scale = 1f, BaseScale = 1f;
-        /// <summary>Extra size at the peak of a punch (0.05 = 5%). The finish cascade uses a bigger pop.</summary>
         /// <summary>Start wave: seconds after the wave starts that this cell pops in; -1 when no wave is running.</summary>
         [System.NonSerialized] public float IntroDelay = -1f;
+        /// <summary>Extra size at the peak of a punch (0.05 = 5%) and how fast it decays (1 / seconds); BoardView sets both per pop.</summary>
         [System.NonSerialized] public float PunchAmp = 0.05f, PunchSpeed = 5f;
         public RectTransform Rt => (RectTransform)transform;
     }

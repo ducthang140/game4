@@ -73,9 +73,10 @@ namespace GridPuzzle
         /// <summary>Opens the menu: fades in over the game while the logo and buttons slide into place.</summary>
         public void Show()
         {
+            // Re-opened while still fading out: fade back in from where it is, not from nothing.
+            if (!gameObject.activeSelf) fade = 0f;
             gameObject.SetActive(true);
             group.blocksRaycasts = true;
-            fade = 0f;
             fadeTarget = 1f;
             ApplyFade();
             if (enter != null) enter.Play();

@@ -103,7 +103,9 @@ namespace GridPuzzle
             arrows.Clear();
             padPreview = null;
             cascadeCells.Clear();
-            introNextDiagonal = int.MaxValue;
+            // A rebuild mid-wave (a gadget used right at the start) keeps the wave going on the new cells.
+            bool waveRunning = cells != null && introNextDiagonal != int.MaxValue
+                && Time.unscaledTime < introStart + (Board.W + Board.H - 2) * introStep + introPopTime;
             var theme = Palette.Theme;
 
             cells = new CellView[Board.N];
@@ -168,6 +170,7 @@ namespace GridPuzzle
             token.anchoredPosition = PosOf(p.Position);
             tokenTarget = token.anchoredPosition;
             Refresh(MoveKind.Moved, snap: true);
+            if (waveRunning) SetIntroDelays(); else introNextDiagonal = int.MaxValue;
         }
 
         /// <summary>
@@ -246,10 +249,19 @@ namespace GridPuzzle
             if (cells == null) return;
             introStart = Time.unscaledTime;
             introNextDiagonal = 0;
+            SetIntroDelays();
+        }
+
+        /// <summary>Hands every cell's scale to the start wave (timed from introStart); Update pops each in on its diagonal.</summary>
+        void SetIntroDelays()
+        {
             for (int i = 0; i < cells.Length; i++)
             {
-                cells[i].IntroDelay = (i % Board.W + i / Board.W) * introStep;
-                cells[i].Rt.localScale = Vector3.zero;
+                float delay = (i % Board.W + i / Board.W) * introStep;
+                float t = (Time.unscaledTime - introStart - delay) / introPopTime;
+                if (t >= 1f) continue; // already popped in (rebuild mid-wave): stays at full size
+                cells[i].IntroDelay = delay;
+                cells[i].Rt.localScale = Vector3.one * (t <= 0f ? 0f : EaseOutBack(t));
             }
         }
 
