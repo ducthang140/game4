@@ -106,9 +106,9 @@ MonoBehaviour:
   coinIcon: {fileID: 21300000, guid: 0a8e61d15e05232459834c4e2b7db939, type: 3}
   noAdsIcon: {fileID: 21300000, guid: 1124fe64860a80346957f1cd469f25a9, type: 3}
   gadgetIcons:
-  - {fileID: 21300000, guid: c095f1637b524424e8216b3e66bd7dcc, type: 3}
-  - {fileID: 21300000, guid: bbbeb06ed9c724c48a6e442325cb9886, type: 3}
-  - {fileID: 21300000, guid: 9af0a7ba4fa6f6a4fa7f6867b05357b4, type: 3}
+  - {fileID: 21300000, guid: 6c6f01384070d2741897fae66d9b8118, type: 3}
+  - {fileID: 21300000, guid: ad5873161436e794ea0a8daedd349fea, type: 3}
+  - {fileID: 21300000, guid: 34b7919d497dc744997b7ea487c0208b, type: 3}
   gadgetIconTint: {r: 1, g: 1, b: 1, a: 1}
   gadgetColors:
   - {r: 0.64705884, g: 0.49411765, b: 0.4627451, a: 1}
